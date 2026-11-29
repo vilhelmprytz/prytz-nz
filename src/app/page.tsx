@@ -14,13 +14,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const [hasGate, viewer] = await Promise.all([hasGateCookie(), getViewer(await headers())]);
   if (!hasGate && !viewer.isAdmin) redirect("/unlock");
 
-  const { post, react } = await searchParams;
+  const { post, react, comment } = await searchParams;
   const focusPostId = typeof post === "string" && UUID_RE.test(post) ? post : null;
   const reactIndex = typeof react === "string" ? Number(react) : NaN;
   const pendingReact =
     focusPostId && viewer.user && Number.isInteger(reactIndex) && REACTIONS[reactIndex]
       ? { postId: focusPostId, index: reactIndex }
       : null;
+  const pendingComment = focusPostId && viewer.user && comment === "1" ? focusPostId : null;
 
   const db = getDb();
   const [page, route] = await Promise.all([
@@ -34,6 +35,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       focusPostId={focusPostId}
       signedIn={viewer.user !== null}
       pendingReact={pendingReact}
+      pendingComment={pendingComment}
     />
   );
 }

@@ -4,7 +4,7 @@ A private, photo-first travel journal for family and friends. Readers enter one 
 
 - **Next.js 16** (App Router, standalone output), one container on **Dokploy**
 - **PostgreSQL** via Drizzle (migrations run automatically on startup)
-- **Better Auth** with Google sign-in (admin, plus readers who want to react)
+- **Better Auth** with Google sign-in (admin, plus readers who want to react or comment)
 - **nodemailer** over SMTP for new-post emails
 - **Cloudflare R2** for photos and clips (private bucket; everything is served through the app)
 - **Mediabunny** (WebCodecs) to compress clips on the phone before upload
@@ -41,7 +41,7 @@ In Google Cloud Console → APIs & Services → Credentials, create an **OAuth c
   - `https://prytz.nz/api/auth/callback/google`
   - `http://localhost:3000/api/auth/callback/google`
 
-Put the client ID and secret in `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Only the account in `ADMIN_EMAIL` can post; anyone else who signs in can only react.
+Put the client ID and secret in `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Only the account in `ADMIN_EMAIL` can post; anyone else who signs in can react and comment.
 
 ## Cloudflare R2
 
@@ -91,14 +91,15 @@ Point `prytz.nz` (an `A` record, plus `AAAA` if the server has IPv6) at the Dokp
 
 ## Email
 
-When you publish a post for the first time, everyone who has ever reacted to a post gets a short email in Swedish ("Nytt inlägg: …") with a link to it. You're always on the list too, so your own copy shows that sending works. There are no photos in the email, and readers without the family password go through the password page first. Unpublishing and publishing again doesn't send a second email, and posts that were already up when emails were added never send.
+When you publish a post for the first time, everyone who has ever reacted to or commented on a post gets a short email in Swedish ("Nytt inlägg: …") with a link to it. You're always on the list too, so your own copy shows that sending works. There are no photos in the email, and readers without the family password go through the password page first. Unpublishing and publishing again doesn't send a second email, and posts that were already up when emails were added never send.
 
 - **Sending** happens right after Publish returns, one email per person, over regular SMTP (any provider). Failures are logged as `[notify] post <id>: …` and aren't retried.
 - **Replies** go to `ADMIN_EMAIL`. The sender is `SMTP_FROM`.
 - **Test email:** the **Send test email** button on `/admin` sends a short Swedish test message to `ADMIN_EMAIL` and shows whether it was accepted. It doesn't touch the list.
-- **Unsubscribing:** every email has a link to `/unsubscribe`, which works without the family password and can be undone. Mail apps that support one-click unsubscribe (Gmail, Apple Mail) show their own button. Reacting again doesn't resubscribe anyone.
-- **The list:** `/admin/subscribers` (linked from `/admin`) shows everyone on the list and everyone who has left. **Add** someone by email address and an optional name, for people who asked to be told but won't sign in with Google. They need no account, get no welcome email, and their emails say they asked for them ("eftersom du har bett om att få mejl …") instead of that they reacted. If they later sign in with Google using the same address, they keep one entry and get one email per post. **Remove** marks someone unsubscribed (reacting doesn't put them back; the "Ångra" button behind an old email's link can). **Turn back on** works for anyone, including people who unsubscribed themselves.
-- **Emails to you:** you get a short English email each time someone else adds a reaction (one per reaction; your own don't count) and each time someone unsubscribes themselves (not when you remove someone, and not for your own unsubscribe). Replying goes to that person. Both go to `ADMIN_EMAIL` even if you've unsubscribed from new-post emails, and are sent right after the reaction or unsubscribe, like new-post emails.
+- **Unsubscribing:** every email has a link to `/unsubscribe`, which works without the family password and can be undone. Mail apps that support one-click unsubscribe (Gmail, Apple Mail) show their own button. Reacting or commenting again doesn't resubscribe anyone.
+- **The list:** `/admin/subscribers` (linked from `/admin`) shows everyone on the list and everyone who has left. **Add** someone by email address and an optional name, for people who asked to be told but won't sign in with Google. They need no account, get no welcome email, and their emails say they asked for them ("eftersom du har bett om att få mejl …") instead of that they reacted or commented. If they later sign in with Google using the same address, they keep one entry and get one email per post. **Remove** marks someone unsubscribed (reacting doesn't put them back; the "Ångra" button behind an old email's link can). **Turn back on** works for anyone, including people who unsubscribed themselves.
+- **Emails to you:** you get a short English email each time someone else adds a reaction (one per reaction; your own don't count), each time someone else comments (with the comment in it; your own don't count, and deleting sends nothing), and each time someone unsubscribes themselves (not when you remove someone, and not for your own unsubscribe). Replying goes to that person. They all go to `ADMIN_EMAIL` even if you've unsubscribed from new-post emails, and are sent right after the reaction, comment or unsubscribe, like new-post emails.
+- **Comments:** signed-in readers can write plain-text comments under a post; they show straight away. You can delete any comment from the feed (**Ta bort**), and people can delete their own. Deleting is permanent.
 - **Spam folders:** set up SPF and DKIM for the domain in `SMTP_FROM` as your SMTP provider describes, or the emails are likely to land in spam.
 
 ## Map imagery
