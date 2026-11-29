@@ -79,6 +79,16 @@ test.describe("signed-in reader", () => {
     await sql`delete from comments`;
   });
 
+  test("back from Google sign-in, the post's comment box is focused and in view", async ({ page }) => {
+    const ids = seedIds();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/?post=${ids.museum}&comment=1`);
+    const box = commentsOf(page, ids.museum).getByRole("textbox", { name: "Skriv en kommentar" });
+    await expect(box).toBeFocused();
+    await expect(page).toHaveURL(`/?post=${ids.museum}`);
+    await expect(box).toBeInViewport();
+  });
+
   test("more than 3 comments fold to the newest 2", async ({ page }) => {
     const ids = seedIds();
     for (const [i, body] of ["Ett", "Två", "Tre", "Fyra"].entries()) {

@@ -13,7 +13,12 @@ export async function addComment(db: Db, input: { postId: string; userId: string
     .from(posts)
     .where(and(eq(posts.id, input.postId), eq(posts.status, "published")));
   if (!post) throw new Error("Not found");
-  await db.insert(comments).values(input);
+  try {
+    await db.insert(comments).values(input);
+  } catch {
+    // Drizzle's error quotes the query's parameters, comment text included; keep that out of the server log.
+    throw new Error("Could not save comment");
+  }
   // Like reacting, commenting puts someone on the new-post email list.
   await addSubscriber(db, input.userId, "comment");
 }
@@ -31,6 +36,8 @@ export async function listComments(db: Db, postIds: string[]): Promise<CommentRo
     })
     .from(comments)
     .innerJoin(user, eq(user.id, comments.userId))
+    // Only published posts: comments on an unpublished post stay hidden until it's published again.
+    .innerJoin(posts, and(eq(posts.id, comments.postId), eq(posts.status, "published")))
     .where(inArray(comments.postId, postIds))
     .orderBy(asc(comments.createdAt), asc(comments.id));
 }

@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { beforeEach, expect, test } from "vitest";
 import type { Db } from "@/db/client";
 import { comments, postEmailSubscribers, posts, user } from "@/db/schema";
@@ -81,4 +82,20 @@ test("deleteComment: an id that's already gone, or on another post → false", a
   expect(await deleteComment(db, { postId: otherPostId, commentId: c.id, userId: "a", isAdmin: true })).toBe(false);
   expect(await deleteComment(db, { postId, commentId: c.id, userId: "a", isAdmin: false })).toBe(true);
   expect(await deleteComment(db, { postId, commentId: c.id, userId: "a", isAdmin: false })).toBe(false);
+});
+
+test("listComments leaves out comments on posts that aren't published (any more)", async () => {
+  await db.insert(comments).values([
+    { postId, userId: "a", body: "Synlig" },
+    { postId: otherPostId, userId: "a", body: "Avpublicerad" },
+  ]);
+  await db.update(posts).set({ status: "draft" }).where(eq(posts.id, otherPostId));
+  expect((await listComments(db, [postId, otherPostId])).map((r) => r.body)).toEqual(["Synlig"]);
+});
+
+test("a failed insert doesn't carry the comment text in its error", async () => {
+  const error = await addComment(db, { postId, userId: "nobody", body: "hemlig text" }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(Error);
+  expect(String((error as Error).message)).not.toContain("hemlig text");
+  expect((error as Error).cause).toBeUndefined();
 });

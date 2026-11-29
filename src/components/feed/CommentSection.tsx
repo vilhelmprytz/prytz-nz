@@ -73,7 +73,12 @@ export function CommentSection({
   useEffect(() => {
     if (!focusBox || focusDone.current) return;
     focusDone.current = true;
-    box.current?.focus();
+    // The feed scrolls the post's top into view in its own effect, which runs after this one; focus after that, or
+    // the box ends up below the fold.
+    requestAnimationFrame(() => {
+      box.current?.focus({ preventScroll: true });
+      box.current?.scrollIntoView({ block: "center" });
+    });
     router.replace(`/?post=${postId}`, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- focus once, after the Google round trip
   }, [focusBox]);

@@ -15,3 +15,7 @@ test("trims; 1 and 2000 characters pass; '', spaces and newlines, 2001 fail; non
   expect(parseCommentBody(null)).toBeNull();
   expect(parseCommentBody(undefined)).toBeNull();
 });
+
+test("a NUL character is refused (Postgres can't store it)", () => {
+  expect(parseCommentBody("hej\u0000då")).toBeNull();
+});
