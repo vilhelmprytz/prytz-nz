@@ -3,8 +3,10 @@ import type { Db } from "@/db/client";
 import { posts } from "@/db/schema";
 import { createTestDb } from "@/db/test-db";
 import {
+  buildCommentNotice,
   buildReactionNotice,
   buildUnsubscribeNotice,
+  sendCommentNotice,
   sendReactionNotice,
   sendUnsubscribeNotice,
   type NoticeDeps,
@@ -176,4 +178,97 @@ test("no SMTP → nothing sent, an info log", async () => {
   await sendUnsubscribeNotice(d, karin);
   expect(log.info).toHaveBeenCalledWith("[notify] %s email not sent: SMTP not configured", "reaction");
   expect(log.info).toHaveBeenCalledWith("[notify] %s email not sent: SMTP not configured", "unsubscribe");
+});
+
+const commenter = { id: "e", name: "Erik Prytz", email: "erik@gmail.com" };
+const commentBody = "Vilken utsikt!\nVar det kallt?";
+
+test("comment notice: subject and text, exactly", () => {
+  const notice = buildCommentNotice({
+    siteUrl,
+    commenter,
+    body: commentBody,
+    post: { id: "p1", title: "Milford Sound" },
+  });
+  expect(notice.subject).toBe("Erik Prytz commented on Milford Sound");
+  expect(notice.text).toBe(
+    "Erik Prytz (erik@gmail.com) commented on Milford Sound:\n\nVilken utsikt!\nVar det kallt?\n\nSee the post: https://prytz.nz/?post=p1\n",
+  );
+  expect(notice.html).toContain('lang="en"');
+  expect(notice.html).toContain('href="https://prytz.nz/?post=p1"');
+});
+
+test("comment notice html: body escaped, line breaks kept; the subject has no body", () => {
+  const notice = buildCommentNotice({
+    siteUrl,
+    commenter: { name: "<b>Erik</b>", email: "erik@gmail.com" },
+    body: "<b>hej</b>\nrad två",
+    post: { id: "p1", title: "A & B" },
+  });
+  expect(notice.html).toContain("&lt;b&gt;hej&lt;/b&gt;<br>rad två");
+  expect(notice.html).toContain("&lt;b&gt;Erik&lt;/b&gt;");
+  expect(notice.html).toContain("A &amp; B");
+  expect(notice.html).not.toContain("<b>hej");
+  expect(notice.html).not.toContain("<b>Erik");
+  expect(notice.subject).not.toContain("hej");
+});
+
+test("comment notice with no name uses the address", () => {
+  const notice = buildCommentNotice({
+    siteUrl,
+    commenter: { name: " ", email: "erik@gmail.com" },
+    body: "Hej",
+    post: { id: "p1", title: "Milford Sound" },
+  });
+  expect(notice.subject).toBe("erik@gmail.com commented on Milford Sound");
+  expect(notice.text.split("\n")[0]).toBe("erik@gmail.com commented on Milford Sound:");
+});
+
+test("sendCommentNotice: one email to the admin, reply-to the commenter, closes the mailer, logs ids only", async () => {
+  const { mailer, sent, close } = fakeMailer();
+  const { deps: d, log } = deps(mailer);
+  await sendCommentNotice({ ...d, db }, { postId, body: commentBody, commenter });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    from: "prytz.nz <noreply@prytz.nz>",
+    to: { name: "", address: "admin@example.com" },
+    replyTo: "erik@gmail.com",
+    subject: "Erik Prytz commented on Milford Sound",
+    headers: {},
+  });
+  expect(sent[0].text).toContain(commentBody);
+  expect(sent[0].text).toContain(`https://prytz.nz/?post=${postId}`);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(log.info).toHaveBeenCalledWith("[notify] comment email sent (post %s, user %s)", postId, "e");
+  const logged = JSON.stringify([...log.info.mock.calls, ...log.error.mock.calls]);
+  expect(logged).not.toContain("Vilken utsikt");
+  expect(logged).not.toContain("erik@gmail.com");
+  expect(logged).not.toContain("admin@example.com");
+});
+
+test("sendCommentNotice for a deleted post sends nothing; no SMTP sends nothing; a failure doesn't throw", async () => {
+  const gone = "00000000-0000-0000-0000-000000000000";
+  const missing = fakeMailer();
+  const { deps: d, log } = deps(missing.mailer);
+  await sendCommentNotice({ ...d, db }, { postId: gone, body: "Hej", commenter });
+  expect(missing.sent).toEqual([]);
+  expect(log.info).toHaveBeenCalledWith("[notify] comment email not sent: post %s not found", gone);
+
+  await sendCommentNotice({ ...d, mailer: null, db }, { postId, body: "Hej", commenter });
+  expect(log.info).toHaveBeenCalledWith("[notify] %s email not sent: SMTP not configured", "comment");
+
+  const failing = fakeMailer(new Error("550 <admin@example.com> rejected mail from <erik@gmail.com>"));
+  await expect(
+    sendCommentNotice({ ...d, mailer: failing.mailer, db }, { postId, body: "Hej", commenter }),
+  ).resolves.toBeUndefined();
+  expect(log.error).toHaveBeenCalledWith(
+    "[notify] comment email failed (post %s, user %s)",
+    postId,
+    "e",
+    expect.stringContaining("rejected mail"),
+  );
+  const logged = JSON.stringify(log.error.mock.calls).toLowerCase();
+  expect(logged).not.toContain("erik@gmail.com");
+  expect(logged).not.toContain("admin@example.com");
+  expect(failing.close).toHaveBeenCalledTimes(1);
 });
