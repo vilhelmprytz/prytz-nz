@@ -132,3 +132,21 @@ test("setSubscribed reports whether anything changed", async () => {
   expect(await rowOf("a")).toMatchObject({ unsubscribedAt: null, unsubscribedBy: null });
   expect(await setSubscribed(db, row.unsubscribeToken, true, later)).toEqual({ changed: false, person });
 });
+
+test("a commenter joins with source 'comment'", async () => {
+  await addSubscriber(db, "a", "comment");
+  expect((await rowOf("a")).source).toBe("comment");
+});
+
+test("someone who reacted first keeps 'reaction' after commenting", async () => {
+  await addSubscriber(db, "a");
+  await addSubscriber(db, "a", "comment");
+  expect((await rowOf("a")).source).toBe("reaction");
+});
+
+test("commenting doesn't resubscribe someone who left", async () => {
+  await addSubscriber(db, "a");
+  await setSubscribed(db, await tokenOf("a"), false, NOW);
+  await addSubscriber(db, "a", "comment");
+  expect((await rowOf("a")).unsubscribedAt).toEqual(NOW);
+});

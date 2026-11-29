@@ -56,10 +56,11 @@ export function buildNewPostEmail({
   const place = post.placeName.trim();
   const where = place ? `${place} · ${date}` : date;
   const intro = `Det finns ett nytt inlägg på ${SITE_NAME}:`;
-  const why =
-    source === "admin"
-      ? `Du får det här mejlet eftersom du har bett om att få mejl om nya inlägg på ${SITE_NAME}.`
-      : `Du får det här mejlet eftersom du har reagerat på ett inlägg på ${SITE_NAME}.`;
+  const why = {
+    admin: `Du får det här mejlet eftersom du har bett om att få mejl om nya inlägg på ${SITE_NAME}.`,
+    comment: `Du får det här mejlet eftersom du har kommenterat ett inlägg på ${SITE_NAME}.`,
+    reaction: `Du får det här mejlet eftersom du har reagerat på ett inlägg på ${SITE_NAME}.`,
+  }[source];
   const stop = "Sluta få de här mejlen";
 
   const text = [

@@ -7,7 +7,7 @@ import { escapeHtml } from "./email";
 import { createMailer, redactAddresses, type Mailer } from "./smtp";
 import type { Person } from "./subscribers";
 
-/** Emails to the admin (English, like the admin pages): a reaction, an unsubscribe. */
+/** Emails to the admin (English, like the admin pages): a reaction, a comment, an unsubscribe. */
 export type NoticeDeps = {
   mailer: Mailer | null;
   siteUrl: string;
@@ -30,13 +30,15 @@ function describe({ name, email }: Who): { who: string; label: string } {
   return trimmed ? { who: trimmed, label: `${trimmed} (${email})` } : { who: email, label: email };
 }
 
-function html(title: string, sentence: string, link: { text: string; url: string }): string {
+/** `quoteHtml`, when given, is already escaped and goes between the sentence and the link. */
+function html(title: string, sentence: string, link: { text: string; url: string }, quoteHtml?: string): string {
   const e = escapeHtml;
+  const quote = quoteHtml === undefined ? "" : `\n<p style="margin-left:12px;padding-left:12px;border-left:3px solid #ddd;">${quoteHtml}</p>`;
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>${e(title)}</title></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#1f1d1a;">
-<p>${e(sentence)}</p>
+<p>${e(sentence)}</p>${quote}
 <p><a href="${e(link.url)}">${e(link.text)}</a></p>
 </body>
 </html>
@@ -60,6 +62,23 @@ export function buildReactionNotice(input: {
   };
 }
 
+export function buildCommentNotice(input: {
+  siteUrl: string;
+  commenter: Who;
+  body: string;
+  post: { id: string; title: string };
+}): Notice {
+  const { who, label } = describe(input.commenter);
+  const postUrl = new URL(`/?${new URLSearchParams({ post: input.post.id })}`, input.siteUrl).toString();
+  const subject = `${who} commented on ${input.post.title}`;
+  const sentence = `${label} commented on ${input.post.title}:`;
+  return {
+    subject,
+    text: `${sentence}\n\n${input.body}\n\nSee the post: ${postUrl}\n`,
+    html: html(subject, sentence, { text: "See the post", url: postUrl }, escapeHtml(input.body).replace(/\n/g, "<br>")),
+  };
+}
+
 export function buildUnsubscribeNotice(input: { siteUrl: string; person: Who }): Notice {
   const { who, label } = describe(input.person);
   const listUrl = new URL("/admin/subscribers", input.siteUrl).toString();
@@ -75,7 +94,7 @@ export function buildUnsubscribeNotice(input: { siteUrl: string; person: Who }):
 /** Sends one notice to the admin. Never throws; the caller's response has already gone. */
 async function deliver(
   deps: NoticeDeps,
-  kind: "reaction" | "unsubscribe",
+  kind: "reaction" | "comment" | "unsubscribe",
   replyTo: string,
   build: () => Promise<Notice | null>,
   logged: { sent: () => void; failed: (message: string) => void },
@@ -119,6 +138,32 @@ export async function sendReactionNotice(
     {
       sent: () => log.info("[notify] reaction email sent (post %s, user %s)", postId, reactor.id),
       failed: (message) => log.error("[notify] reaction email failed (post %s, user %s)", postId, reactor.id, message),
+    },
+  );
+}
+
+/** Someone (not the admin) commented. Loads the post's title; a post deleted meanwhile sends nothing. */
+export async function sendCommentNotice(
+  deps: NoticeDeps & { db: Db },
+  input: { postId: string; body: string; commenter: { id: string; name: string; email: string } },
+): Promise<void> {
+  const { db, log = console } = deps;
+  const { postId, body, commenter } = input;
+  await deliver(
+    deps,
+    "comment",
+    commenter.email,
+    async () => {
+      const [post] = await db.select({ id: posts.id, title: posts.title }).from(posts).where(eq(posts.id, postId));
+      if (!post) {
+        log.info("[notify] comment email not sent: post %s not found", postId);
+        return null;
+      }
+      return buildCommentNotice({ siteUrl: deps.siteUrl, commenter, body, post });
+    },
+    {
+      sent: () => log.info("[notify] comment email sent (post %s, user %s)", postId, commenter.id),
+      failed: (message) => log.error("[notify] comment email failed (post %s, user %s)", postId, commenter.id, message),
     },
   );
 }

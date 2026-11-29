@@ -316,6 +316,137 @@
   color: var(--ink);
 }
 
+/* ---------- comments ---------- */
+
+.comments {
+  margin-top: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.commentMore {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 600 14px var(--body-font);
+  cursor: pointer;
+}
+
+.commentMore:hover {
+  color: var(--ink);
+}
+
+.commentList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.commentMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.commentName {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.commentDelete {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 13px var(--body-font);
+  cursor: pointer;
+}
+
+.commentDelete:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.commentBody {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.commentForm {
+  display: grid;
+  gap: 8px;
+}
+
+.commentBox {
+  width: 100%;
+  min-height: calc(2lh + 20px);
+  max-height: calc(8lh + 20px);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 16px/1.4 var(--body-font);
+  resize: none;
+  field-sizing: content;
+}
+
+.commentBox:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.commentActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.commentError {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  color: #b42318;
+}
+
+.commentSend,
+.commentSignIn {
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font: 600 14px var(--body-font);
+  cursor: pointer;
+}
+
+.commentSend {
+  background: var(--accent);
+  color: #fff;
+}
+
+.commentSend:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.commentSignIn {
+  justify-self: start;
+  background: var(--panel);
+  color: var(--accent);
+}
+
 /* ---------- full-screen viewer ---------- */
 
 .lightbox {

@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { useMapHidden } from "@/components/map/use-map-hidden";
 import type { FeedItemPage, RoutePoint } from "@/posts/types";
 import { SITE_SUBTITLE, SITE_TITLE } from "@/site";
+import { CommentSection } from "./CommentSection";
 import { Feed, type FeedHandle } from "./Feed";
 import { ReactionRow } from "./ReactionRow";
 import styles from "./feed.module.css";
@@ -17,12 +18,15 @@ export function TripLayout({
   focusPostId,
   signedIn,
   pendingReact,
+  pendingComment,
 }: {
   initialPage: FeedItemPage;
   route: RoutePoint[];
   focusPostId: string | null;
   signedIn: boolean;
   pendingReact: { postId: string; index: number } | null;
+  /** The post whose comment box gets focus after the Google round trip. */
+  pendingComment: string | null;
 }) {
   const [activeId, setActiveId] = useState<string | null>(focusPostId ?? initialPage.posts[0]?.id ?? null);
   const [mapHidden, setMapHidden] = useMapHidden();
@@ -42,12 +46,20 @@ export function TripLayout({
         activeId={activeId}
         onActiveChange={setActiveId}
         renderExtras={(post) => (
-          <ReactionRow
-            postId={post.id}
-            initial={post.reactions}
-            signedIn={signedIn}
-            pendingReact={pendingReact?.postId === post.id ? pendingReact.index : undefined}
-          />
+          <>
+            <ReactionRow
+              postId={post.id}
+              initial={post.reactions}
+              signedIn={signedIn}
+              pendingReact={pendingReact?.postId === post.id ? pendingReact.index : undefined}
+            />
+            <CommentSection
+              postId={post.id}
+              initial={post.comments}
+              signedIn={signedIn}
+              focusBox={pendingComment === post.id}
+            />
+          </>
         )}
         header={
           <header className={styles.top}>

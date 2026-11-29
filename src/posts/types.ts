@@ -63,7 +63,9 @@ export type RoutePoint = { postId: string; title: string; dateLabel: string; lat
 export type AdminPostRow = { id: string; title: string; status: PostStatus; takenAtLocal: string | null; photoCount: number };
 
 export type { ReactionSummary } from "@/reactions/summary";
+export type { CommentView } from "@/comments/view";
+import type { CommentView } from "@/comments/view";
 import type { ReactionSummary } from "@/reactions/summary";
 
-export type FeedItem = FeedPost & { reactions: ReactionSummary[] };
+export type FeedItem = FeedPost & { reactions: ReactionSummary[]; comments: CommentView[] };
 export type FeedItemPage = { posts: FeedItem[]; nextCursor: string | null };

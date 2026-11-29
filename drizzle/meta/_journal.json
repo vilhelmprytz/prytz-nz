@@ -50,6 +50,13 @@
       "when": 1795595732997,
       "tag": "0006_subscriber_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795929032519,
+      "tag": "0007_comments",
+      "breakpoints": true
     }
   ]
 }
