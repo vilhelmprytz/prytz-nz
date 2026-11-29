@@ -93,7 +93,7 @@ const unsubscribedDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", mont
 function subscribedNote(row: AdminSubscriberRow, adminEmail: string): string {
   if (!row.verified) return "gets no email (unverified)";
   if (row.email.toLowerCase() === adminEmail.trim().toLowerCase()) return "you";
-  return row.source === "admin" ? "added by you" : "reacted";
+  return { admin: "added by you", comment: "commented", reaction: "reacted" }[row.source];
 }
 
 /** The /admin/subscribers page's two lists and its count. */

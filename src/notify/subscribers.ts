@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { postEmailSubscribers, user } from "@/db/schema";
 
-export type SubscriberSource = "reaction" | "admin";
+export type SubscriberSource = "reaction" | "admin" | "comment";
 
 /** One row on the list, resolved to where its email goes. `id` is the list row's id. */
 export type Person = { id: string; email: string; name: string };
@@ -25,10 +25,10 @@ export const personColumns = {
 export const canReceive = or(isNull(s.userId), eq(user.emailVerified, true));
 
 /**
- * Puts someone who signed in on the list. An existing row, subscribed or not, is left alone. A typed address that
- * matches their verified email becomes their row, so they never get two copies.
+ * Puts someone who signed in on the list. An existing row, subscribed or not, is left alone (and keeps its source). A
+ * typed address that matches their verified email becomes their row, so they never get two copies.
  */
-export async function addSubscriber(db: Db, userId: string): Promise<void> {
+export async function addSubscriber(db: Db, userId: string, source: SubscriberSource = "reaction"): Promise<void> {
   const [existing] = await db.select({ id: s.id }).from(s).where(eq(s.userId, userId));
   if (existing) return;
   const [account] = await db
@@ -43,7 +43,7 @@ export async function addSubscriber(db: Db, userId: string): Promise<void> {
       .returning({ id: s.id });
     if (linked.length > 0) return;
   }
-  await db.insert(s).values({ userId }).onConflictDoNothing();
+  await db.insert(s).values({ userId, source }).onConflictDoNothing();
 }
 
 /** Everyone who gets the next new-post email. */

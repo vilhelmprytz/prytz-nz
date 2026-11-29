@@ -89,3 +89,11 @@ test("a person the admin added gets the 'bett om' footer", () => {
   expect(email.html).toContain(why);
   expect(email.html).not.toContain("reagerat");
 });
+
+test("a commenter gets the 'kommenterat' footer", () => {
+  const email = buildNewPostEmail({ ...base, source: "comment" });
+  const why = "Du får det här mejlet eftersom du har kommenterat ett inlägg på prytz.nz.";
+  expect(email.text.split("\n")).toContain(why);
+  expect(email.text).not.toContain("reagerat");
+  expect(email.html).toContain(why);
+});

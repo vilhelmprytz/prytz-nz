@@ -124,6 +124,7 @@ test("groupSubscribers: notes, order, count", () => {
       row({ id: "r", email: "erik@gmail.com", name: "Erik" }),
       row({ id: "u", email: "test@e2e.test", name: "Test", verified: false }),
       row({ id: "t", email: "anna@example.se", name: "Anna", source: "admin" }),
+      row({ id: "c", email: "bo@example.se", name: "Bo", source: "comment" }),
       row({ id: "me", email: "Admin@Example.com", name: "Vilhelm" }),
       row({ id: "s", email: "karin@example.se", name: "Karin", unsubscribedAt: new Date("2026-11-03T10:00:00Z"), unsubscribedBy: "self" }),
       row({ id: "a", email: "olle@example.se", name: "Olle", unsubscribedAt: new Date("2026-11-05T10:00:00Z"), unsubscribedBy: "admin" }),
@@ -131,9 +132,10 @@ test("groupSubscribers: notes, order, count", () => {
     ],
     "admin@example.com",
   );
-  expect(grouped.count).toBe(3);
+  expect(grouped.count).toBe(4);
   expect(grouped.subscribed).toEqual([
     { id: "t", name: "Anna", email: "anna@example.se", note: "added by you" },
+    { id: "c", name: "Bo", email: "bo@example.se", note: "commented" },
     { id: "r", name: "Erik", email: "erik@gmail.com", note: "reacted" },
     { id: "u", name: "Test", email: "test@e2e.test", note: "gets no email (unverified)" },
     { id: "me", name: "Vilhelm", email: "Admin@Example.com", note: "you" },
