@@ -101,6 +101,26 @@ export const reactions = pgTable(
   (t) => [primaryKey({ columns: [t.postId, t.userId, t.emoji] })],
 );
 
+/** Flat, oldest first, plain text. Deleting removes the row. */
+export const comments = pgTable(
+  "comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("comments_post_id_created_at_idx").on(t.postId, t.createdAt),
+    check("comments_body_length", sql`char_length(${t.body}) between 1 and 2000`),
+  ],
+);
+
 /**
  * Who gets new-post emails: anyone who has reacted, the admin, and addresses the admin added by hand. Each row is a
  * sign-in (`user_id`), a typed address (`email`), or both once that person signs in. Nobody is ever deleted;
@@ -117,7 +137,7 @@ export const postEmailSubscribers = pgTable(
     email: text("email").unique(),
     // Typed by the admin; wins over the account's name for the greeting.
     name: text("name").notNull().default(""),
-    source: text("source", { enum: ["reaction", "admin"] }).notNull().default("reaction"),
+    source: text("source", { enum: ["reaction", "admin", "comment"] }).notNull().default("reaction"),
     // 64 hex characters from two random UUIDs (about 244 random bits). Never expires.
     unsubscribeToken: text("unsubscribe_token")
       .notNull()
