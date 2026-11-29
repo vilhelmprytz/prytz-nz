@@ -1,0 +1,49 @@
+"use server";
+
+import { headers } from "next/headers";
+import { after } from "next/server";
+import { getViewer } from "@/auth/viewer";
+import { getDb, type Db } from "@/db/client";
+import { getEnv } from "@/env";
+import { assertReader } from "@/gate/access";
+import { noticeDepsFromEnv, sendCommentNotice } from "@/notify/admin-notices";
+import { UUID_RE } from "@/posts/constants";
+import { parseCommentBody } from "./body";
+import { addComment, deleteComment, listComments } from "./repo";
+import { toCommentViews, type CommentView, type CommentViewer } from "./view";
+
+export type CommentResult = { needsSignIn: true } | { comments: CommentView[] };
+
+async function currentComments(db: Db, postId: string, viewer: CommentViewer): Promise<CommentResult> {
+  return { comments: toCommentViews(await listComments(db, [postId]), viewer, new Date()) };
+}
+
+export async function addCommentAction(postId: string, body: string): Promise<CommentResult> {
+  await assertReader();
+  const viewer = await getViewer(await headers());
+  if (!viewer.user) return { needsSignIn: true };
+  if (typeof postId !== "string" || !UUID_RE.test(postId)) throw new Error("Not found");
+  const parsed = parseCommentBody(body);
+  if (parsed === null) throw new Error("Bad comment");
+  const db = getDb();
+  await addComment(db, { postId, userId: viewer.user.id, body: parsed });
+  // One email to the admin per comment (not their own), after the response so posting stays quick.
+  if (!viewer.isAdmin) {
+    const commenter = viewer.user;
+    after(() => sendCommentNotice({ db, ...noticeDepsFromEnv(getEnv()) }, { postId, body: parsed, commenter }));
+  }
+  return currentComments(db, postId, { userId: viewer.user.id, isAdmin: viewer.isAdmin });
+}
+
+/** Deleting something that isn't yours, or is already gone, deletes nothing and returns the list as it is. */
+export async function deleteCommentAction(postId: string, commentId: string): Promise<CommentResult> {
+  await assertReader();
+  const viewer = await getViewer(await headers());
+  if (!viewer.user) return { needsSignIn: true };
+  for (const id of [postId, commentId]) {
+    if (typeof id !== "string" || !UUID_RE.test(id)) throw new Error("Not found");
+  }
+  const db = getDb();
+  await deleteComment(db, { postId, commentId, userId: viewer.user.id, isAdmin: viewer.isAdmin });
+  return currentComments(db, postId, { userId: viewer.user.id, isAdmin: viewer.isAdmin });
+}

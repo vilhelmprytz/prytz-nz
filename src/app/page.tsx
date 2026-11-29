@@ -5,9 +5,9 @@ import { TripLayout } from "@/components/feed/TripLayout";
 import { getDb } from "@/db/client";
 import { hasGateCookie } from "@/gate/access";
 import { FEED_PAGE_SIZE, UUID_RE } from "@/posts/constants";
+import { withFeedExtras } from "@/posts/feed-items";
 import { listFeedPage, listRoutePoints } from "@/posts/repo";
 import { REACTIONS } from "@/reactions/emoji";
-import { withReactions } from "@/reactions/feed";
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   // The proxy already gates this page; check again here so a matcher change can't expose it.
@@ -29,7 +29,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   ]);
   return (
     <TripLayout
-      initialPage={await withReactions(db, page, viewer.user?.id ?? null)}
+      initialPage={await withFeedExtras(db, page, { userId: viewer.user?.id ?? null, isAdmin: viewer.isAdmin })}
       route={route}
       focusPostId={focusPostId}
       signedIn={viewer.user !== null}

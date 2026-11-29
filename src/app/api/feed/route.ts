@@ -3,8 +3,8 @@ import { getViewer } from "@/auth/viewer";
 import { getDb } from "@/db/client";
 import { hasGateCookie } from "@/gate/access";
 import { FEED_PAGE_SIZE, UUID_RE } from "@/posts/constants";
+import { withFeedExtras } from "@/posts/feed-items";
 import { listFeedPage } from "@/posts/repo";
-import { withReactions } from "@/reactions/feed";
 
 export async function GET(request: Request) {
   const [hasGate, viewer] = await Promise.all([hasGateCookie(), getViewer(await headers())]);
@@ -18,5 +18,5 @@ export async function GET(request: Request) {
     cursor: params.get("cursor") ?? undefined,
     throughId: through && UUID_RE.test(through) ? through : undefined,
   });
-  return Response.json(await withReactions(db, page, viewer.user?.id ?? null));
+  return Response.json(await withFeedExtras(db, page, { userId: viewer.user?.id ?? null, isAdmin: viewer.isAdmin }));
 }
