@@ -1,13 +1,14 @@
 import "server-only";
 import { eq } from "drizzle-orm";
+import { isAdminUser } from "@/auth/admin";
 import type { Db } from "@/db/client";
-import { posts } from "@/db/schema";
+import { comments, posts, user } from "@/db/schema";
 import type { Env } from "@/env";
 import { escapeHtml } from "./email";
 import { createMailer, redactAddresses, type Mailer } from "./smtp";
 import type { Person } from "./subscribers";
 
-/** Emails to the admin (English, like the admin pages): a reaction, a comment, an unsubscribe. */
+/** Emails to the admin (English, like the admin pages): a reaction, a comment, a comment reaction, an unsubscribe. */
 export type NoticeDeps = {
   mailer: Mailer | null;
   siteUrl: string;
@@ -79,6 +80,31 @@ export function buildCommentNotice(input: {
   };
 }
 
+/** `author` is the comment author's name, or `null` when the comment is the admin's own. */
+export function buildCommentReactionNotice(input: {
+  siteUrl: string;
+  reactor: Who;
+  emoji: string;
+  comment: { body: string; author: string | null };
+  post: { id: string; title: string };
+}): Notice {
+  const { who, label } = describe(input.reactor);
+  const whose = input.comment.author === null ? "your comment" : `${input.comment.author}'s comment`;
+  const postUrl = new URL(`/?${new URLSearchParams({ post: input.post.id })}`, input.siteUrl).toString();
+  const subject = `${who} reacted ${input.emoji} to ${whose} on ${input.post.title}`;
+  const sentence = `${label} reacted ${input.emoji} to ${whose} on ${input.post.title}:`;
+  return {
+    subject,
+    text: `${sentence}\n\n${input.comment.body}\n\nSee the post: ${postUrl}\n`,
+    html: html(
+      subject,
+      sentence,
+      { text: "See the post", url: postUrl },
+      escapeHtml(input.comment.body).replace(/\n/g, "<br>"),
+    ),
+  };
+}
+
 export function buildUnsubscribeNotice(input: { siteUrl: string; person: Who }): Notice {
   const { who, label } = describe(input.person);
   const listUrl = new URL("/admin/subscribers", input.siteUrl).toString();
@@ -94,7 +120,7 @@ export function buildUnsubscribeNotice(input: { siteUrl: string; person: Who }):
 /** Sends one notice to the admin. Never throws; the caller's response has already gone. */
 async function deliver(
   deps: NoticeDeps,
-  kind: "reaction" | "comment" | "unsubscribe",
+  kind: "reaction" | "comment" | "comment reaction" | "unsubscribe",
   replyTo: string,
   build: () => Promise<Notice | null>,
   logged: { sent: () => void; failed: (message: string) => void },
@@ -164,6 +190,52 @@ export async function sendCommentNotice(
     {
       sent: () => log.info("[notify] comment email sent (post %s, user %s)", postId, commenter.id),
       failed: (message) => log.error("[notify] comment email failed (post %s, user %s)", postId, commenter.id, message),
+    },
+  );
+}
+
+/** Someone (not the admin) reacted to a comment. A comment deleted meanwhile sends nothing. */
+export async function sendCommentReactionNotice(
+  deps: NoticeDeps & { db: Db },
+  input: { commentId: string; emoji: string; reactor: { id: string; name: string; email: string } },
+): Promise<void> {
+  const { db, log = console } = deps;
+  const { commentId, emoji, reactor } = input;
+  await deliver(
+    deps,
+    "comment reaction",
+    reactor.email,
+    async () => {
+      const [found] = await db
+        .select({
+          body: comments.body,
+          postId: posts.id,
+          title: posts.title,
+          name: user.name,
+          email: user.email,
+          emailVerified: user.emailVerified,
+        })
+        .from(comments)
+        .innerJoin(posts, eq(posts.id, comments.postId))
+        .innerJoin(user, eq(user.id, comments.userId))
+        .where(eq(comments.id, commentId));
+      if (!found) {
+        log.info("[notify] comment reaction email not sent: comment %s not found", commentId);
+        return null;
+      }
+      const author = isAdminUser(found, deps.adminEmail) ? null : describe(found).who;
+      return buildCommentReactionNotice({
+        siteUrl: deps.siteUrl,
+        reactor,
+        emoji,
+        comment: { body: found.body, author },
+        post: { id: found.postId, title: found.title },
+      });
+    },
+    {
+      sent: () => log.info("[notify] comment reaction email sent (comment %s, user %s)", commentId, reactor.id),
+      failed: (message) =>
+        log.error("[notify] comment reaction email failed (comment %s, user %s)", commentId, reactor.id, message),
     },
   );
 }

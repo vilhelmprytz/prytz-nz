@@ -1,12 +1,14 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Db } from "@/db/client";
-import { posts } from "@/db/schema";
+import { comments, posts, user } from "@/db/schema";
 import { createTestDb } from "@/db/test-db";
 import {
   buildCommentNotice,
+  buildCommentReactionNotice,
   buildReactionNotice,
   buildUnsubscribeNotice,
   sendCommentNotice,
+  sendCommentReactionNotice,
   sendReactionNotice,
   sendUnsubscribeNotice,
   type NoticeDeps,
@@ -264,6 +266,120 @@ test("sendCommentNotice for a deleted post sends nothing; no SMTP sends nothing;
   expect(log.error).toHaveBeenCalledWith(
     "[notify] comment email failed (post %s, user %s)",
     postId,
+    "e",
+    expect.stringContaining("rejected mail"),
+  );
+  const logged = JSON.stringify(log.error.mock.calls).toLowerCase();
+  expect(logged).not.toContain("erik@gmail.com");
+  expect(logged).not.toContain("admin@example.com");
+  expect(failing.close).toHaveBeenCalledTimes(1);
+});
+
+const milford = { id: "p1", title: "Milford Sound" };
+
+test("comment reaction notice: subject and text, exactly", () => {
+  const notice = buildCommentReactionNotice({
+    siteUrl,
+    reactor: commenter,
+    emoji: "😂",
+    comment: { body: commentBody, author: "Anna Lind" },
+    post: milford,
+  });
+  expect(notice.subject).toBe("Erik Prytz reacted 😂 to Anna Lind's comment on Milford Sound");
+  expect(notice.text).toBe(
+    "Erik Prytz (erik@gmail.com) reacted 😂 to Anna Lind's comment on Milford Sound:\n\nVilken utsikt!\nVar det kallt?\n\nSee the post: https://prytz.nz/?post=p1\n",
+  );
+  expect(notice.html).toContain('href="https://prytz.nz/?post=p1"');
+});
+
+test("comment reaction notice on the admin's own comment says 'your comment'", () => {
+  const notice = buildCommentReactionNotice({
+    siteUrl,
+    reactor: commenter,
+    emoji: "😂",
+    comment: { body: "Hej", author: null },
+    post: milford,
+  });
+  expect(notice.subject).toBe("Erik Prytz reacted 😂 to your comment on Milford Sound");
+  expect(notice.text.split("\n")[0]).toBe("Erik Prytz (erik@gmail.com) reacted 😂 to your comment on Milford Sound:");
+});
+
+test("comment reaction notice html: body and author escaped, line breaks kept; the subject has no body", () => {
+  const notice = buildCommentReactionNotice({
+    siteUrl,
+    reactor: commenter,
+    emoji: "😂",
+    comment: { body: "<b>hej</b>\nrad två", author: "<i>Anna</i>" },
+    post: milford,
+  });
+  expect(notice.html).toContain("&lt;b&gt;hej&lt;/b&gt;<br>rad två");
+  expect(notice.html).toContain("&lt;i&gt;Anna&lt;/i&gt;");
+  expect(notice.html).not.toContain("<b>hej");
+  expect(notice.html).not.toContain("<i>Anna");
+  expect(notice.subject).not.toContain("hej");
+});
+
+async function seedComments(): Promise<{ annas: string; admins: string }> {
+  await db.insert(user).values([
+    { id: "anna", name: "Anna Lind", email: "anna@example.com", emailVerified: true },
+    { id: "admin", name: "Vilhelm Prytz", email: "Admin@Example.com", emailVerified: true },
+  ]);
+  const [annas, admins] = await db
+    .insert(comments)
+    .values([
+      { postId, userId: "anna", body: commentBody },
+      { postId, userId: "admin", body: "Iskallt." },
+    ])
+    .returning({ id: comments.id });
+  return { annas: annas.id, admins: admins.id };
+}
+
+test("sendCommentReactionNotice: one email to the admin, reply-to the reactor, closes the mailer, logs ids only", async () => {
+  const { annas, admins } = await seedComments();
+  const { mailer, sent, close } = fakeMailer();
+  const { deps: d, log } = deps(mailer);
+
+  await sendCommentReactionNotice({ ...d, db }, { commentId: annas, emoji: "😂", reactor: commenter });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    from: "prytz.nz <noreply@prytz.nz>",
+    to: { name: "", address: "admin@example.com" },
+    replyTo: "erik@gmail.com",
+    subject: "Erik Prytz reacted 😂 to Anna Lind's comment on Milford Sound",
+    headers: {},
+  });
+  expect(sent[0].text).toContain(commentBody);
+  expect(sent[0].text).toContain(`https://prytz.nz/?post=${postId}`);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(log.info).toHaveBeenCalledWith("[notify] comment reaction email sent (comment %s, user %s)", annas, "e");
+
+  await sendCommentReactionNotice({ ...d, db }, { commentId: admins, emoji: "❤️", reactor: commenter });
+  expect(sent[1].subject).toBe("Erik Prytz reacted ❤️ to your comment on Milford Sound");
+
+  const logged = JSON.stringify([...log.info.mock.calls, ...log.error.mock.calls]);
+  expect(logged).not.toContain("Vilken utsikt");
+  expect(logged).not.toContain("Iskallt");
+  expect(logged).not.toContain("erik@gmail.com");
+  expect(logged.toLowerCase()).not.toContain("admin@example.com");
+});
+
+test("sendCommentReactionNotice for a deleted comment sends nothing; a failure doesn't throw", async () => {
+  const { annas } = await seedComments();
+  const gone = "00000000-0000-0000-0000-000000000000";
+  const missing = fakeMailer();
+  const { deps: d, log } = deps(missing.mailer);
+  await sendCommentReactionNotice({ ...d, db }, { commentId: gone, emoji: "😂", reactor: commenter });
+  expect(missing.sent).toEqual([]);
+  expect(log.info).toHaveBeenCalledWith("[notify] comment reaction email not sent: comment %s not found", gone);
+  expect(missing.close).toHaveBeenCalledTimes(1);
+
+  const failing = fakeMailer(new Error("550 <admin@example.com> rejected mail from <erik@gmail.com>"));
+  await expect(
+    sendCommentReactionNotice({ ...d, mailer: failing.mailer, db }, { commentId: annas, emoji: "😂", reactor: commenter }),
+  ).resolves.toBeUndefined();
+  expect(log.error).toHaveBeenCalledWith(
+    "[notify] comment reaction email failed (comment %s, user %s)",
+    annas,
     "e",
     expect.stringContaining("rejected mail"),
   );
