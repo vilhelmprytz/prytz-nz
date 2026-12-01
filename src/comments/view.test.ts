@@ -25,16 +25,40 @@ test("toCommentViews: oldest first, 'Någon' for an empty name, canDelete for au
     row({ id: "c1", userId: "a", createdAt: new Date("2026-11-28T13:05:00Z") }),
   ];
 
-  const asA = toCommentViews(rows, { userId: "a", isAdmin: false }, now);
+  const asA = toCommentViews(rows, [], { userId: "a", isAdmin: false }, now);
   expect(asA).toEqual([
-    { id: "c1", name: "Erik Prytz", body: "Hej", createdAt: "2026-11-28T13:05:00.000Z", when: "28 nov 14:05", canDelete: true },
-    { id: "c2", name: "Någon", body: "Andra", createdAt: "2026-11-28T14:00:00.000Z", when: "28 nov 15:00", canDelete: false },
+    { id: "c1", name: "Erik Prytz", body: "Hej", createdAt: "2026-11-28T13:05:00.000Z", when: "28 nov 14:05", canDelete: true, reactions: [] },
+    { id: "c2", name: "Någon", body: "Andra", createdAt: "2026-11-28T14:00:00.000Z", when: "28 nov 15:00", canDelete: false, reactions: [] },
   ]);
   expect(Object.keys(asA[0])).not.toContain("userId");
   expect(Object.keys(asA[0])).not.toContain("postId");
 
-  expect(toCommentViews(rows, { userId: null, isAdmin: false }, now).map((c) => c.canDelete)).toEqual([false, false]);
-  expect(toCommentViews(rows, { userId: "admin", isAdmin: true }, now).map((c) => c.canDelete)).toEqual([true, true]);
+  expect(toCommentViews(rows, [], { userId: null, isAdmin: false }, now).map((c) => c.canDelete)).toEqual([false, false]);
+  expect(toCommentViews(rows, [], { userId: "admin", isAdmin: true }, now).map((c) => c.canDelete)).toEqual([true, true]);
+});
+
+test("toCommentViews: each comment gets its own reactions, the viewer's as Du", () => {
+  const rows = [
+    row({ id: "c1", userId: "a", createdAt: new Date("2026-11-28T13:05:00Z") }),
+    row({ id: "c2", userId: "b", createdAt: new Date("2026-11-28T14:00:00Z") }),
+  ];
+  const reacted = (commentId: string, emoji: "❤️" | "😂", userId: string, name: string, minute: number) => ({
+    commentId,
+    emoji,
+    userId,
+    name,
+    createdAt: new Date(Date.UTC(2026, 10, 28, 15, minute)),
+  });
+  const views = toCommentViews(
+    rows,
+    [reacted("c2", "😂", "b", "Anna Lind", 1), reacted("c1", "❤️", "a", "Erik Prytz", 2), reacted("c1", "❤️", "b", "Anna Lind", 3)],
+    { userId: "a", isAdmin: false },
+    now,
+  );
+  expect(views.map((c) => [c.id, c.reactions])).toEqual([
+    ["c1", [{ emoji: "❤️", count: 2, names: ["Du", "Anna"], mine: true }]],
+    ["c2", [{ emoji: "😂", count: 1, names: ["Anna"], mine: false }]],
+  ]);
 });
 
 test("visibleComments: all up to 3; the newest 2 beyond that unless expanded", () => {

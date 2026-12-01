@@ -1,7 +1,17 @@
+import { summarizeReactions, type CommentReactionRow, type ReactionSummary } from "@/reactions/summary";
+
 export type CommentRow = { id: string; postId: string; userId: string; name: string; body: string; createdAt: Date };
 
 /** What the browser gets: no user ids, no email addresses. `when` is formatted on the server. */
-export type CommentView = { id: string; name: string; body: string; createdAt: string; when: string; canDelete: boolean };
+export type CommentView = {
+  id: string;
+  name: string;
+  body: string;
+  createdAt: string;
+  when: string;
+  canDelete: boolean;
+  reactions: ReactionSummary[];
+};
 
 export type CommentViewer = { userId: string | null; isAdmin: boolean };
 
@@ -32,7 +42,12 @@ export function formatCommentTime(createdAt: Date, now: Date): string {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]}${year} ${p.hour}:${p.minute}`;
 }
 
-export function toCommentViews(rows: CommentRow[], viewer: CommentViewer, now: Date): CommentView[] {
+export function toCommentViews(
+  rows: CommentRow[],
+  reactionRows: CommentReactionRow[],
+  viewer: CommentViewer,
+  now: Date,
+): CommentView[] {
   return [...rows]
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
     .map((row) => ({
@@ -42,6 +57,10 @@ export function toCommentViews(rows: CommentRow[], viewer: CommentViewer, now: D
       createdAt: row.createdAt.toISOString(),
       when: formatCommentTime(row.createdAt, now),
       canDelete: viewer.isAdmin || (viewer.userId !== null && row.userId === viewer.userId),
+      reactions: summarizeReactions(
+        reactionRows.filter((r) => r.commentId === row.id),
+        viewer.userId,
+      ),
     }));
 }
 
