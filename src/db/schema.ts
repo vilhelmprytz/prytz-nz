@@ -121,6 +121,22 @@ export const comments = pgTable(
   ],
 );
 
+/** Like `reactions`, on a comment. Deleting the comment deletes them. */
+export const commentReactions = pgTable(
+  "comment_reactions",
+  {
+    commentId: uuid("comment_id")
+      .notNull()
+      .references(() => comments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.commentId, t.userId, t.emoji] })],
+);
+
 /**
  * Who gets new-post emails: anyone who has reacted, the admin, and addresses the admin added by hand. Each row is a
  * sign-in (`user_id`), a typed address (`email`), or both once that person signs in. Nobody is ever deleted;
