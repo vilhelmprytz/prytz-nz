@@ -138,6 +138,22 @@ export const commentReactions = pgTable(
 );
 
 /**
+ * When each reader added a comment, for the comment limit. Kept apart from `comments` so deleting a comment doesn't
+ * give the slot back. Rows older than a day are removed as new ones arrive.
+ */
+export const commentLog = pgTable(
+  "comment_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("comment_log_user_id_created_at_idx").on(t.userId, t.createdAt)],
+);
+
+/**
  * Who gets new-post emails: anyone who has reacted, the admin, and addresses the admin added by hand. Each row is a
  * sign-in (`user_id`), a typed address (`email`), or both once that person signs in. Nobody is ever deleted;
  * unsubscribing (themselves or by the admin) takes them off.
