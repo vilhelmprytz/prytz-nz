@@ -7,6 +7,7 @@ import { getDb } from "@/db/client";
 import { getEnv } from "@/env";
 import { assertReader } from "@/gate/access";
 import { noticeDepsFromEnv, sendCommentReactionNotice, sendReactionNotice } from "@/notify/admin-notices";
+import { reactionEmails } from "@/notify/throttle";
 import { UUID_RE } from "@/posts/constants";
 import { listCommentReactions, toggleCommentReaction } from "./comment-repo";
 import { REACTIONS } from "./emoji";
@@ -24,8 +25,9 @@ export async function toggleReactionAction(
   if (!emoji) throw new Error("Bad emoji");
   const db = getDb();
   const result = await toggleReaction(db, { postId, userId: viewer.user.id, emoji });
-  // One email to the admin per added reaction (not their own), after the response so reacting stays instant.
-  if (result === "added" && !viewer.isAdmin) {
+  // One email to the admin per added reaction (not their own, and within `reactionEmails`), after the response so
+  // reacting stays instant.
+  if (result === "added" && !viewer.isAdmin && reactionEmails.take(viewer.user.id, Date.now())) {
     const reactor = viewer.user;
     after(() => sendReactionNotice({ db, ...noticeDepsFromEnv(getEnv()) }, { postId, emoji, reactor }));
   }
@@ -48,8 +50,8 @@ export async function toggleCommentReactionAction(
   if (!emoji) throw new Error("Bad emoji");
   const db = getDb();
   const result = await toggleCommentReaction(db, { postId, commentId, userId: viewer.user.id, emoji });
-  // One email to the admin per added reaction (not their own), after the response so reacting stays instant.
-  if (result === "added" && !viewer.isAdmin) {
+  // As for posts: one email per added reaction, within the same `reactionEmails` budget.
+  if (result === "added" && !viewer.isAdmin && reactionEmails.take(viewer.user.id, Date.now())) {
     const reactor = viewer.user;
     after(() => sendCommentReactionNotice({ db, ...noticeDepsFromEnv(getEnv()) }, { commentId, emoji, reactor }));
   }

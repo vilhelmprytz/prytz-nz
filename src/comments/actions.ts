@@ -10,10 +10,12 @@ import { noticeDepsFromEnv, sendCommentNotice } from "@/notify/admin-notices";
 import { UUID_RE } from "@/posts/constants";
 import { listCommentReactions } from "@/reactions/comment-repo";
 import { parseCommentBody } from "./body";
+import { addCommentWithinLimit } from "./limit";
 import { addComment, deleteComment, listComments } from "./repo";
 import { toCommentViews, type CommentView, type CommentViewer } from "./view";
 
-export type CommentResult = { needsSignIn: true } | { comments: CommentView[] };
+/** `rateLimited`: the reader has used up their comments for now (see `COMMENT_LIMITS`); nothing was stored. */
+export type CommentResult = { needsSignIn: true } | { rateLimited: true } | { comments: CommentView[] };
 
 /** The post's whole list, reactions included: the browser replaces its list with this one. */
 async function currentComments(db: Db, postId: string, viewer: CommentViewer): Promise<CommentResult> {
@@ -29,7 +31,9 @@ export async function addCommentAction(postId: string, body: string): Promise<Co
   const parsed = parseCommentBody(body);
   if (parsed === null) throw new Error("Bad comment");
   const db = getDb();
-  await addComment(db, { postId, userId: viewer.user.id, body: parsed });
+  const input = { postId, userId: viewer.user.id, body: parsed };
+  if (viewer.isAdmin) await addComment(db, input);
+  else if ((await addCommentWithinLimit(db, input, new Date())) === "limited") return { rateLimited: true };
   // One email to the admin per comment (not their own), after the response so posting stays quick.
   if (!viewer.isAdmin) {
     const commenter = viewer.user;

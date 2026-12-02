@@ -85,6 +85,19 @@ test("the admin's own comment sends no email", async () => {
   expect(after).not.toHaveBeenCalled();
 });
 
+test("a reader's 6th comment in 10 minutes is refused: rateLimited, not stored, no email", async () => {
+  for (let i = 1; i <= 5; i++) expect(await addCommentAction(postId, `Nr ${i}`)).toHaveProperty("comments");
+  expect(await addCommentAction(postId, "Nr 6")).toEqual({ rateLimited: true });
+  expect(await state.db.select().from(comments)).toHaveLength(5);
+  expect(after).toHaveBeenCalledTimes(5);
+});
+
+test("the admin has no comment limit", async () => {
+  state.viewer = { user: vilhelm, isAdmin: true };
+  for (let i = 1; i <= 6; i++) expect(await addCommentAction(postId, `Nr ${i}`)).toHaveProperty("comments");
+  expect(await state.db.select().from(comments)).toHaveLength(6);
+});
+
 test("an empty body throws 'Bad comment'; a non-uuid post id throws 'Not found'", async () => {
   await expect(addCommentAction(postId, " \n ")).rejects.toThrow("Bad comment");
   await expect(addCommentAction(postId, 42 as unknown as string)).rejects.toThrow("Bad comment");
