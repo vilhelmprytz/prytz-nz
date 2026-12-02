@@ -8,14 +8,17 @@ import { getEnv } from "@/env";
 import { assertReader } from "@/gate/access";
 import { noticeDepsFromEnv, sendCommentNotice } from "@/notify/admin-notices";
 import { UUID_RE } from "@/posts/constants";
+import { listCommentReactions } from "@/reactions/comment-repo";
 import { parseCommentBody } from "./body";
 import { addComment, deleteComment, listComments } from "./repo";
 import { toCommentViews, type CommentView, type CommentViewer } from "./view";
 
 export type CommentResult = { needsSignIn: true } | { comments: CommentView[] };
 
+/** The post's whole list, reactions included: the browser replaces its list with this one. */
 async function currentComments(db: Db, postId: string, viewer: CommentViewer): Promise<CommentResult> {
-  return { comments: toCommentViews(await listComments(db, [postId]), viewer, new Date()) };
+  const [rows, reactionRows] = await Promise.all([listComments(db, [postId]), listCommentReactions(db, [postId])]);
+  return { comments: toCommentViews(rows, reactionRows, viewer, new Date()) };
 }
 
 export async function addCommentAction(postId: string, body: string): Promise<CommentResult> {

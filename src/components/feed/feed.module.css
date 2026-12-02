@@ -384,6 +384,77 @@
   color: var(--ink);
 }
 
+/* ---------- reactions on comments ---------- */
+
+.commentReactions {
+  margin-top: 6px;
+}
+
+.commentChips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.commentChip,
+.commentChipMine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.commentChip:hover {
+  border-color: var(--muted);
+}
+
+.commentChipMine {
+  border-color: var(--accent);
+  background: #eef2fd;
+}
+
+.commentReact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.commentReact:hover,
+.commentReact[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+.reactionPicker {
+  margin-top: 6px;
+}
+
+.reactionPickerNames {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .commentForm {
   display: grid;
   gap: 8px;

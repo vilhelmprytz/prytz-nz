@@ -6,6 +6,11 @@ import { authClient } from "@/auth/auth-client";
 import { COMMENT_MAX_LENGTH } from "@/comments/body";
 import { addCommentAction, deleteCommentAction, type CommentResult } from "@/comments/actions";
 import { visibleComments, type CommentView } from "@/comments/view";
+import { toggleCommentReactionAction } from "@/reactions/actions";
+import { REACTIONS } from "@/reactions/emoji";
+import { commentReactCallback } from "@/reactions/pending";
+import { toggleInSummary, type ReactionSummary } from "@/reactions/summary";
+import { CommentReactions } from "./CommentReactions";
 import styles from "./feed.module.css";
 
 export function CommentSection({
@@ -13,16 +18,20 @@ export function CommentSection({
   initial,
   signedIn,
   focusBox,
+  pendingReact,
 }: {
   postId: string;
   initial: CommentView[];
   signedIn: boolean;
   /** Set after the Google round trip from "Logga in … för att kommentera": focus this post's box. */
   focusBox?: boolean;
+  /** Set after the Google round trip: the reaction the reader tapped on one of this post's comments. */
+  pendingReact?: { commentId: string; index: number };
 }) {
   const router = useRouter();
   const [all, setAll] = useState(initial);
-  const [expanded, setExpanded] = useState(false);
+  // A pending reaction may be on a comment the fold would hide.
+  const [expanded, setExpanded] = useState(pendingReact !== undefined);
   const [text, setText] = useState("");
   const [canWrite, setCanWrite] = useState(signedIn);
   const [sending, setSending] = useState(false);
@@ -30,6 +39,8 @@ export function CommentSection({
   const busy = useRef(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const focusDone = useRef(false);
+  const reacting = useRef(false);
+  const pendingReactDone = useRef(false);
 
   /** Applies a server answer; true when it carried the list. */
   function apply(result: CommentResult): boolean {
@@ -66,6 +77,35 @@ export function CommentSection({
     }
   }
 
+  function setReactions(commentId: string, reactions: ReactionSummary[]) {
+    setAll((list) => list.map((c) => (c.id === commentId ? { ...c, reactions } : c)));
+  }
+
+  async function toggleReaction(commentId: string, index: number) {
+    if (!canWrite) {
+      await authClient.signIn.social({ provider: "google", callbackURL: commentReactCallback(postId, commentId, index) });
+      return;
+    }
+    const before = all.find((c) => c.id === commentId)?.reactions;
+    if (reacting.current || !before) return;
+    reacting.current = true;
+    setReactions(commentId, toggleInSummary(before, REACTIONS[index]));
+    try {
+      const result = await toggleCommentReactionAction(postId, commentId, index);
+      if ("reactions" in result) {
+        setReactions(commentId, result.reactions);
+      } else {
+        // Signed out since the page loaded: undo, and the next tap starts sign-in.
+        setReactions(commentId, before);
+        setCanWrite(false);
+      }
+    } catch {
+      setReactions(commentId, before);
+    } finally {
+      reacting.current = false;
+    }
+  }
+
   function signIn() {
     void authClient.signIn.social({ provider: "google", callbackURL: `/?post=${postId}&comment=1` });
   }
@@ -82,6 +122,23 @@ export function CommentSection({
     router.replace(`/?post=${postId}`, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- focus once, after the Google round trip
   }, [focusBox]);
+
+  useEffect(() => {
+    if (!pendingReact || pendingReactDone.current) return;
+    pendingReactDone.current = true;
+    const { commentId, index } = pendingReact;
+    const comment = initial.find((c) => c.id === commentId);
+    const alreadyMine = comment?.reactions.some((r) => r.emoji === REACTIONS[index] && r.mine) ?? false;
+    // A comment deleted since the tap gets nothing; the URL is cleaned either way.
+    const apply =
+      !comment || alreadyMine
+        ? Promise.resolve()
+        : toggleCommentReactionAction(postId, commentId, index).then((result) => {
+            if ("reactions" in result) setReactions(commentId, result.reactions);
+          });
+    void apply.catch(() => {}).finally(() => router.replace(`/?post=${postId}`, { scroll: false }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply the pending reaction once
+  }, [pendingReact]);
 
   const { shown, collapsed } = visibleComments(all, expanded);
 
@@ -107,6 +164,7 @@ export function CommentSection({
                 )}
               </div>
               <p className={styles.commentBody}>{c.body}</p>
+              <CommentReactions reactions={c.reactions} onToggle={(index) => void toggleReaction(c.id, index)} />
             </li>
           ))}
         </ul>

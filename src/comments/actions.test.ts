@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Viewer } from "@/auth/viewer";
 import type { Db } from "@/db/client";
-import { comments, posts, user } from "@/db/schema";
+import { commentReactions, comments, posts, user } from "@/db/schema";
 import { createTestDb } from "@/db/test-db";
 
 const state = vi.hoisted(() => ({
@@ -107,4 +107,20 @@ test("deleting someone else's comment, or one already gone, returns the current 
 
   state.viewer = { user: vilhelm, isAdmin: true };
   expect(await deleteCommentAction(postId, theirs.id)).toEqual({ comments: [] });
+});
+
+test("adding or deleting a comment returns the list with other comments' reactions intact", async () => {
+  const [eriks] = await state.db
+    .insert(comments)
+    .values({ postId, userId: "a", body: "Eriks" })
+    .returning({ id: comments.id });
+  await state.db.insert(commentReactions).values({ commentId: eriks.id, userId: "admin", emoji: "❤️" });
+  const vilhelmsHeart = [{ emoji: "❤️", count: 1, names: ["Vilhelm"], mine: false }];
+
+  const added = await addCommentAction(postId, "Mums");
+  expect(added).toMatchObject({ comments: [{ id: eriks.id, reactions: vilhelmsHeart }, { body: "Mums", reactions: [] }] });
+
+  const mine = "comments" in added ? added.comments[1].id : "";
+  const deleted = await deleteCommentAction(postId, mine);
+  expect(deleted).toEqual({ comments: [expect.objectContaining({ id: eriks.id, reactions: vilhelmsHeart })] });
 });

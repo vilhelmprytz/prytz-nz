@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import type { Db } from "@/db/client";
-import { comments, posts, reactions, user } from "@/db/schema";
+import { commentReactions, comments, posts, reactions, user } from "@/db/schema";
 import { createTestDb } from "@/db/test-db";
 import { withFeedExtras } from "./feed-items";
 import type { FeedPost } from "./types";
@@ -55,4 +55,30 @@ test("each post gets its own reactions and comments; comments oldest first with 
   ]);
   expect(second.reactions).toEqual([]);
   expect(second.comments.map((c) => c.body)).toEqual(["På två"]);
+});
+
+test("comment reactions load with the feed, on the right comment of the right post", async () => {
+  const [c1, c2] = await db
+    .insert(comments)
+    .values([
+      { postId: p1, userId: "b", body: "Ett", createdAt: new Date("2026-11-28T13:00:00Z") },
+      { postId: p2, userId: "a", body: "Två", createdAt: new Date("2026-11-28T14:00:00Z") },
+    ])
+    .returning({ id: comments.id });
+  await db.insert(commentReactions).values([
+    { commentId: c1.id, userId: "a", emoji: "😂" },
+    { commentId: c2.id, userId: "b", emoji: "🙌" },
+  ]);
+
+  const page = await withFeedExtras(
+    db,
+    { posts: [feedPost(p1), feedPost(p2)], nextCursor: null },
+    { userId: "a", isAdmin: false },
+    new Date("2026-11-29T12:00:00Z"),
+  );
+
+  expect(page.posts.map((p) => p.comments.map((c) => [c.body, c.reactions]))).toEqual([
+    [["Ett", [{ emoji: "😂", count: 1, names: ["Du"], mine: true }]]],
+    [["Två", [{ emoji: "🙌", count: 1, names: ["Mum"], mine: false }]]],
+  ]);
 });

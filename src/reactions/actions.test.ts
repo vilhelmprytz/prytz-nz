@@ -1,0 +1,113 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Viewer } from "@/auth/viewer";
+import type { Db } from "@/db/client";
+import { commentReactions, comments, posts, user } from "@/db/schema";
+import { createTestDb } from "@/db/test-db";
+
+const state = vi.hoisted(() => ({
+  db: null as unknown as Db,
+  hasGate: true,
+  viewer: { user: null, isAdmin: false } as Viewer,
+}));
+
+const after = vi.hoisted(() => vi.fn<(callback: () => unknown) => void>());
+const sendCommentReactionNotice = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/server", () => ({ after }));
+vi.mock("@/gate/access", () => ({
+  assertReader: async () => {
+    if (!state.hasGate) throw new Error("Forbidden");
+  },
+}));
+vi.mock("@/auth/viewer", () => ({ getViewer: async () => state.viewer }));
+vi.mock("@/db/client", () => ({ getDb: () => state.db }));
+vi.mock("@/env", () => ({ getEnv: () => ({}) }));
+vi.mock("@/notify/admin-notices", () => ({
+  noticeDepsFromEnv: () => ({}),
+  sendReactionNotice: vi.fn(),
+  sendCommentReactionNotice,
+}));
+
+const { toggleCommentReactionAction } = await import("./actions");
+
+const mum = { id: "b", name: "Mum", email: "mum@example.com", emailVerified: true };
+const vilhelm = { id: "admin", name: "Vilhelm Prytz", email: "admin@example.com", emailVerified: true };
+let postId: string;
+let commentId: string;
+const LAUGH = 2; // 😂 in REACTIONS
+
+beforeEach(async () => {
+  state.db = await createTestDb();
+  state.hasGate = true;
+  state.viewer = { user: mum, isAdmin: false };
+  after.mockClear();
+  sendCommentReactionNotice.mockClear();
+  await state.db.insert(user).values([{ id: "a", name: "Erik Prytz", email: "erik@example.com" }, { ...mum }, { ...vilhelm }]);
+  [{ id: postId }] = await state.db.insert(posts).values({ status: "published", title: "P" }).returning({ id: posts.id });
+  [{ id: commentId }] = await state.db
+    .insert(comments)
+    .values({ postId, userId: "a", body: "Eriks" })
+    .returning({ id: comments.id });
+});
+
+test("without the gate: Forbidden, nothing written", async () => {
+  state.hasGate = false;
+  await expect(toggleCommentReactionAction(postId, commentId, LAUGH)).rejects.toThrow("Forbidden");
+  expect(await state.db.select().from(commentReactions)).toEqual([]);
+});
+
+test("signed out: needsSignIn, nothing written, no email", async () => {
+  state.viewer = { user: null, isAdmin: false };
+  expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({ needsSignIn: true });
+  expect(await state.db.select().from(commentReactions)).toEqual([]);
+  expect(after).not.toHaveBeenCalled();
+});
+
+test("a reader's reaction is stored, returns that comment's summary as Du, and schedules one admin email", async () => {
+  expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({
+    reactions: [{ emoji: "😂", count: 1, names: ["Du"], mine: true }],
+  });
+  expect(await state.db.select().from(commentReactions)).toMatchObject([{ commentId, userId: "b", emoji: "😂" }]);
+
+  expect(after).toHaveBeenCalledTimes(1);
+  await after.mock.calls[0][0]();
+  expect(sendCommentReactionNotice).toHaveBeenCalledWith(expect.objectContaining({ db: state.db }), {
+    commentId,
+    emoji: "😂",
+    reactor: mum,
+  });
+});
+
+test("only that comment's reactions come back", async () => {
+  const [{ id: other }] = await state.db
+    .insert(comments)
+    .values({ postId, userId: "a", body: "Annan" })
+    .returning({ id: comments.id });
+  await state.db.insert(commentReactions).values({ commentId: other, userId: "a", emoji: "❤️" });
+  expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({
+    reactions: [{ emoji: "😂", count: 1, names: ["Du"], mine: true }],
+  });
+});
+
+test("taking a reaction back sends no email; the admin's own reaction sends no email", async () => {
+  await toggleCommentReactionAction(postId, commentId, LAUGH);
+  after.mockClear();
+  expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({ reactions: [] });
+  expect(after).not.toHaveBeenCalled();
+
+  state.viewer = { user: vilhelm, isAdmin: true };
+  await toggleCommentReactionAction(postId, commentId, LAUGH);
+  expect(await state.db.select().from(commentReactions)).toMatchObject([{ userId: "admin" }]);
+  expect(after).not.toHaveBeenCalled();
+});
+
+test("non-uuid ids → Not found; emoji index 5, -1 or 1.5 → Bad emoji; nothing written", async () => {
+  await expect(toggleCommentReactionAction("nope", commentId, LAUGH)).rejects.toThrow("Not found");
+  await expect(toggleCommentReactionAction(postId, "nope", LAUGH)).rejects.toThrow("Not found");
+  await expect(toggleCommentReactionAction(postId, 42 as unknown as string, LAUGH)).rejects.toThrow("Not found");
+  for (const index of [5, -1, 1.5]) {
+    await expect(toggleCommentReactionAction(postId, commentId, index)).rejects.toThrow("Bad emoji");
+  }
+  expect(await state.db.select().from(commentReactions)).toEqual([]);
+});
