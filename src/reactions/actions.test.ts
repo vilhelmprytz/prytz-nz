@@ -29,7 +29,7 @@ vi.mock("@/notify/admin-notices", () => ({
   sendCommentReactionNotice,
 }));
 
-const { toggleCommentReactionAction } = await import("./actions");
+const { toggleCommentReactionAction, toggleReactionAction } = await import("./actions");
 
 const mum = { id: "b", name: "Mum", email: "mum@example.com", emailVerified: true };
 const vilhelm = { id: "admin", name: "Vilhelm Prytz", email: "admin@example.com", emailVerified: true };
@@ -110,4 +110,28 @@ test("non-uuid ids → Not found; emoji index 5, -1 or 1.5 → Bad emoji; nothin
     await expect(toggleCommentReactionAction(postId, commentId, index)).rejects.toThrow("Bad emoji");
   }
   expect(await state.db.select().from(commentReactions)).toEqual([]);
+});
+
+test("10 reaction emails an hour per reader, posts and comments together; after that reacting still works, silently", async () => {
+  // Someone no other test reacts as: the email budget lives in memory for the whole file.
+  const kusin = { id: "c", name: "Kusin", email: "kusin@example.com", emailVerified: true };
+  await state.db.insert(user).values({ ...kusin });
+  state.viewer = { user: kusin, isAdmin: false };
+  const HEART = 0; // ❤️ in REACTIONS
+  // Each "on" is one email: 6 on the post, 4 on the comment.
+  for (let i = 0; i < 6; i++) {
+    await toggleReactionAction(postId, HEART);
+    await toggleReactionAction(postId, HEART);
+  }
+  for (let i = 0; i < 4; i++) {
+    await toggleCommentReactionAction(postId, commentId, LAUGH);
+    await toggleCommentReactionAction(postId, commentId, LAUGH);
+  }
+  expect(after).toHaveBeenCalledTimes(10);
+
+  expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({
+    reactions: [{ emoji: "😂", count: 1, names: ["Du"], mine: true }],
+  });
+  expect(await toggleReactionAction(postId, HEART)).toMatchObject({ reactions: [{ emoji: "❤️", mine: true }] });
+  expect(after).toHaveBeenCalledTimes(10);
 });
