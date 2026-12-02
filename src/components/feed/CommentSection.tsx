@@ -35,7 +35,7 @@ export function CommentSection({
   const [text, setText] = useState("");
   const [canWrite, setCanWrite] = useState(signedIn);
   const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<"failed" | "limited" | null>(null);
   const busy = useRef(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const focusDone = useRef(false);
@@ -48,7 +48,9 @@ export function CommentSection({
       setAll(result.comments);
       return true;
     }
-    setCanWrite(false);
+    // Over the comment limit: keep the text so they can send it later.
+    if ("rateLimited" in result) setError("limited");
+    else setCanWrite(false);
     return false;
   }
 
@@ -57,11 +59,11 @@ export function CommentSection({
     if (busy.current || !text.trim()) return;
     busy.current = true;
     setSending(true);
-    setFailed(false);
+    setError(null);
     try {
       if (apply(await addCommentAction(postId, text))) setText("");
     } catch {
-      setFailed(true);
+      setError("failed");
     } finally {
       busy.current = false;
       setSending(false);
@@ -182,9 +184,9 @@ export function CommentSection({
             onChange={(e) => setText(e.target.value)}
           />
           <div className={styles.commentActions}>
-            {failed && (
+            {error && (
               <p role="alert" className={styles.commentError}>
-                Kunde inte skicka. Försök igen.
+                {error === "limited" ? "Vänta en stund innan du kommenterar igen." : "Kunde inte skicka. Försök igen."}
               </p>
             )}
             <button type="submit" className={styles.commentSend} disabled={sending || !text.trim()}>
