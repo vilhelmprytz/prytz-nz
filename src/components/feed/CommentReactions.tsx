@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { REACTIONS } from "@/reactions/emoji";
 import { formatReactors, type ReactionSummary } from "@/reactions/summary";
 import styles from "./feed.module.css";
@@ -15,6 +15,7 @@ export function CommentReactions({
   onToggle: (index: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const reactButton = useRef<HTMLButtonElement>(null);
 
   return (
     <div className={styles.commentReactions} data-testid="comment-reactions">
@@ -32,6 +33,7 @@ export function CommentReactions({
           </button>
         ))}
         <button
+          ref={reactButton}
           type="button"
           className={styles.commentReact}
           aria-label="Reagera"
@@ -55,6 +57,8 @@ export function CommentReactions({
                   className={mine ? styles.commentChipMine : styles.commentChip}
                   onClick={() => {
                     setOpen(false);
+                    // The panel goes away with this button in it; keep keyboard focus where the reader was.
+                    reactButton.current?.focus();
                     onToggle(index);
                   }}
                 >

@@ -133,6 +133,21 @@ test.describe("signed-in reader", () => {
     await sql`delete from comments`;
   });
 
+  test("picking from the ☺ panel with the keyboard puts focus back on ☺", async ({ page }) => {
+    const ids = seedIds();
+    await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Tangentbord");
+    await page.goto(`/?post=${ids.museum}`);
+    const comment = commentsOf(page, ids.museum).getByTestId("comment");
+    const react = reactionsOf(comment).getByRole("button", { name: "Reagera" });
+    await react.focus();
+    await page.keyboard.press("Enter");
+    await comment.getByTestId("reaction-picker").getByRole("button", { name: "😂" }).focus();
+    await Promise.all([serverAction(page), page.keyboard.press("Enter")]);
+    await expect(reactionsOf(comment).getByRole("button", { name: "😂 1" })).toBeVisible();
+    await expect(react).toBeFocused();
+    await sql`delete from comments`;
+  });
+
   test("a double tap on a comment's chip toggles once", async ({ page }) => {
     const ids = seedIds();
     const id = await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Dubbelt");
