@@ -19,6 +19,7 @@ export function TripLayout({
   signedIn,
   pendingReact,
   pendingComment,
+  pendingCommentReact,
 }: {
   initialPage: FeedItemPage;
   route: RoutePoint[];
@@ -27,6 +28,8 @@ export function TripLayout({
   pendingReact: { postId: string; index: number } | null;
   /** The post whose comment box gets focus after the Google round trip. */
   pendingComment: string | null;
+  /** The comment reaction tapped before the Google round trip. */
+  pendingCommentReact: { postId: string; commentId: string; index: number } | null;
 }) {
   const [activeId, setActiveId] = useState<string | null>(focusPostId ?? initialPage.posts[0]?.id ?? null);
   const [mapHidden, setMapHidden] = useMapHidden();
@@ -58,6 +61,7 @@ export function TripLayout({
               initial={post.comments}
               signedIn={signedIn}
               focusBox={pendingComment === post.id}
+              pendingReact={pendingCommentReact?.postId === post.id ? pendingCommentReact : undefined}
             />
           </>
         )}
