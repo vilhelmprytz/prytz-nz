@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildNewPostEmail } from "./email";
+import { buildCommentReactionEmail, buildNewPostEmail } from "./email";
 
 const token = "a".repeat(64);
 const base = {
@@ -96,4 +96,66 @@ test("a commenter gets the 'kommenterat' footer", () => {
   expect(email.text.split("\n")).toContain(why);
   expect(email.text).not.toContain("reagerat");
   expect(email.html).toContain(why);
+});
+
+const reactionBase = {
+  siteUrl: "https://prytz.nz",
+  post: { id: "p1", title: "Milford Sound" },
+  recipientName: "Anna Lind",
+  reactorName: "Erik Prytz",
+  emoji: "😂",
+  comment: "Vilken utsikt!\nVar det kallt?",
+  unsubscribeToken: token,
+};
+
+test("comment reaction email: subject and plain text, exactly", () => {
+  const email = buildCommentReactionEmail(reactionBase);
+  expect(email.subject).toBe("Erik Prytz reagerade 😂 på din kommentar om Milford Sound");
+  expect(email.text).toBe(
+    [
+      "Hej Anna!",
+      "",
+      "Erik Prytz reagerade 😂 på din kommentar om Milford Sound:",
+      "",
+      "Vilken utsikt!",
+      "Var det kallt?",
+      "",
+      "Se inlägget: https://prytz.nz/?post=p1",
+      "",
+      "Du får det här mejlet eftersom du har kommenterat ett inlägg på prytz.nz.",
+      `Sluta få de här mejlen: https://prytz.nz/unsubscribe?t=${token}`,
+      "",
+    ].join("\n"),
+  );
+  expect(email.postUrl).toBe("https://prytz.nz/?post=p1");
+  expect(email.unsubscribeUrl).toBe(`https://prytz.nz/unsubscribe?t=${token}`);
+  expect(email.oneClickUrl).toBe(`https://prytz.nz/unsubscribe/one-click?t=${token}`);
+});
+
+test("comment reaction email from someone with no name says Någon", () => {
+  const email = buildCommentReactionEmail({ ...reactionBase, reactorName: "  " });
+  expect(email.subject).toBe("Någon reagerade 😂 på din kommentar om Milford Sound");
+  expect(email.text.split("\n")[2]).toBe("Någon reagerade 😂 på din kommentar om Milford Sound:");
+});
+
+test("comment reaction email html: everything escaped, line breaks kept, both URLs linked", () => {
+  const email = buildCommentReactionEmail({
+    ...reactionBase,
+    post: { id: "p1", title: "<b>Milford</b>" },
+    reactorName: "<i>Erik</i>",
+    recipientName: "<script>",
+    comment: "<u>hej</u> & hå\nrad två",
+  });
+  expect(email.html).toContain("&lt;u&gt;hej&lt;/u&gt; &amp; hå<br>rad två");
+  expect(email.html).toContain("&lt;i&gt;Erik&lt;/i&gt;");
+  expect(email.html).toContain("&lt;b&gt;Milford&lt;/b&gt;");
+  expect(email.html).not.toContain("<u>hej");
+  expect(email.html).not.toContain("<i>Erik");
+  expect(email.html).not.toContain("<b>Milford");
+  expect(email.html).not.toContain("<script>");
+  expect(email.html).toContain(`href="https://prytz.nz/?post=p1"`);
+  expect(email.html).toContain(`href="https://prytz.nz/unsubscribe?t=${token}"`);
+  expect(email.html).toContain("Du får det här mejlet eftersom du har kommenterat ett inlägg på prytz.nz.");
+  expect(email.html).toContain('lang="sv"');
+  expect(email.subject).not.toContain("hej");
 });

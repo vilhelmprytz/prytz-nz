@@ -7,6 +7,7 @@ import { getDb } from "@/db/client";
 import { getEnv } from "@/env";
 import { assertReader } from "@/gate/access";
 import { noticeDepsFromEnv, sendCommentReactionNotice, sendReactionNotice } from "@/notify/admin-notices";
+import { sendCommentAuthorEmail } from "@/notify/comment-author";
 import { reactionEmails } from "@/notify/throttle";
 import { UUID_RE } from "@/posts/constants";
 import { listCommentReactions, toggleCommentReaction } from "./comment-repo";
@@ -50,10 +51,16 @@ export async function toggleCommentReactionAction(
   if (!emoji) throw new Error("Bad emoji");
   const db = getDb();
   const result = await toggleCommentReaction(db, { postId, commentId, userId: viewer.user.id, emoji });
-  // As for posts: one email per added reaction, within the same `reactionEmails` budget.
-  if (result === "added" && !viewer.isAdmin && reactionEmails.take(viewer.user.id, Date.now())) {
+  // Per added reaction: one email to the admin (as for posts; not for their own) and one to the comment's author (see
+  // `sendCommentAuthorEmail`). A reader's reaction counts once against their `reactionEmails` budget; the admin has none.
+  if (result === "added" && (viewer.isAdmin || reactionEmails.take(viewer.user.id, Date.now()))) {
     const reactor = viewer.user;
-    after(() => sendCommentReactionNotice({ db, ...noticeDepsFromEnv(getEnv()) }, { commentId, emoji, reactor }));
+    const toAdmin = !viewer.isAdmin;
+    after(async () => {
+      // Each send opens and closes its own connection.
+      if (toAdmin) await sendCommentReactionNotice({ db, ...noticeDepsFromEnv(getEnv()) }, { commentId, emoji, reactor });
+      await sendCommentAuthorEmail({ db, ...noticeDepsFromEnv(getEnv()) }, { commentId, emoji, reactor });
+    });
   }
   const rows = (await listCommentReactions(db, [postId])).filter((r) => r.commentId === commentId);
   return { reactions: summarizeReactions(rows, viewer.user.id) };

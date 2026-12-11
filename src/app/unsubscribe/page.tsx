@@ -23,7 +23,7 @@ export default async function UnsubscribePage({ searchParams }: PageProps<"/unsu
           <form action={setSubscriptionAction} className={styles.form}>
             <input type="hidden" name="t" value={token} />
             <input type="hidden" name="subscribed" value={subscription.subscribed ? "0" : "1"} />
-            <p>{subscription.subscribed ? "Vill du sluta få mejl om nya inlägg på prytz.nz?" : "Klart. Du får inga fler mejl om nya inlägg."}</p>
+            <p>{subscription.subscribed ? "Vill du sluta få mejl från prytz.nz?" : "Klart. Du får inga fler mejl från prytz.nz."}</p>
             <button type="submit" className={styles.button}>
               {subscription.subscribed ? "Sluta skicka mejl" : "Ångra"}
             </button>
