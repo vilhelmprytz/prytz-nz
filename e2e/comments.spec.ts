@@ -8,10 +8,12 @@ let sql: postgres.Sql;
 test.beforeAll(async () => {
   sql = postgres(E2E_ENV.DATABASE_URL, { max: 1 });
   await sql`delete from comments`;
+  await sql`delete from comment_log`;
 });
 
 test.afterAll(async () => {
   await sql`delete from comments`;
+  await sql`delete from comment_log`;
   await sql.end();
 });
 
@@ -73,6 +75,26 @@ test.describe("signed-in reader", () => {
     await page.reload();
     await expect(section.getByTestId("comment").filter({ hasText: "Dubbel" })).toHaveCount(1);
     await sql`delete from comments`;
+  });
+
+  test("over the limit: Vänta en stund, the text stays in the box, nothing is added", async ({ page }) => {
+    const ids = seedIds();
+    const reader = await userId("reader@e2e.test");
+    await sql`delete from comment_log`;
+    // Five comments in the last few minutes, as far as the limit knows.
+    for (let i = 1; i <= 5; i++) {
+      await sql`insert into comment_log (user_id, created_at) values (${reader}, now() - ${`${i} minutes`}::interval)`;
+    }
+    await page.goto("/");
+    const section = commentsOf(page, ids.museum);
+    const box = section.getByRole("textbox", { name: "Skriv en kommentar" });
+    await box.fill("En till");
+    await section.getByRole("button", { name: "Skicka" }).click();
+
+    await expect(section.getByRole("alert")).toHaveText("Vänta en stund innan du kommenterar igen.");
+    await expect(box).toHaveValue("En till");
+    await expect(section.getByTestId("comment")).toHaveCount(0);
+    await sql`delete from comment_log`;
   });
 
   test("no Ta bort on someone else's comment", async ({ page }) => {
