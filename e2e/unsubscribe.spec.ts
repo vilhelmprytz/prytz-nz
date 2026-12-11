@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { E2E_BASE_URL, E2E_ENV } from "./env";
 
-const QUESTION = "Vill du sluta få mejl om nya inlägg på prytz.nz?";
-const DONE = "Klart. Du får inga fler mejl om nya inlägg.";
+const QUESTION = "Vill du sluta få mejl från prytz.nz?";
+const DONE = "Klart. Du får inga fler mejl från prytz.nz.";
 const BAD = "Länken fungerar inte.";
 
 let sql: postgres.Sql;
