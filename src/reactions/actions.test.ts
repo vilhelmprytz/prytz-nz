@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 
 const after = vi.hoisted(() => vi.fn<(callback: () => unknown) => void>());
 const sendCommentReactionNotice = vi.hoisted(() => vi.fn(async () => {}));
+const sendCommentAuthorEmail = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/server", () => ({ after }));
@@ -28,6 +29,7 @@ vi.mock("@/notify/admin-notices", () => ({
   sendReactionNotice: vi.fn(),
   sendCommentReactionNotice,
 }));
+vi.mock("@/notify/comment-author", () => ({ sendCommentAuthorEmail }));
 
 const { toggleCommentReactionAction, toggleReactionAction } = await import("./actions");
 
@@ -43,6 +45,7 @@ beforeEach(async () => {
   state.viewer = { user: mum, isAdmin: false };
   after.mockClear();
   sendCommentReactionNotice.mockClear();
+  sendCommentAuthorEmail.mockClear();
   await state.db.insert(user).values([{ id: "a", name: "Erik Prytz", email: "erik@example.com" }, { ...mum }, { ...vilhelm }]);
   [{ id: postId }] = await state.db.insert(posts).values({ status: "published", title: "P" }).returning({ id: posts.id });
   [{ id: commentId }] = await state.db
@@ -64,7 +67,7 @@ test("signed out: needsSignIn, nothing written, no email", async () => {
   expect(after).not.toHaveBeenCalled();
 });
 
-test("a reader's reaction is stored, returns that comment's summary as Du, and schedules one admin email", async () => {
+test("a reader's reaction is stored, returns that comment's summary as Du, and emails the admin and the comment's author", async () => {
   expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({
     reactions: [{ emoji: "😂", count: 1, names: ["Du"], mine: true }],
   });
@@ -72,11 +75,9 @@ test("a reader's reaction is stored, returns that comment's summary as Du, and s
 
   expect(after).toHaveBeenCalledTimes(1);
   await after.mock.calls[0][0]();
-  expect(sendCommentReactionNotice).toHaveBeenCalledWith(expect.objectContaining({ db: state.db }), {
-    commentId,
-    emoji: "😂",
-    reactor: mum,
-  });
+  const input = { commentId, emoji: "😂", reactor: mum };
+  expect(sendCommentReactionNotice).toHaveBeenCalledWith(expect.objectContaining({ db: state.db }), input);
+  expect(sendCommentAuthorEmail).toHaveBeenCalledWith(expect.objectContaining({ db: state.db }), input);
 });
 
 test("only that comment's reactions come back", async () => {
@@ -90,16 +91,28 @@ test("only that comment's reactions come back", async () => {
   });
 });
 
-test("taking a reaction back sends no email; the admin's own reaction sends no email", async () => {
+test("taking a reaction back sends no email", async () => {
   await toggleCommentReactionAction(postId, commentId, LAUGH);
   after.mockClear();
   expect(await toggleCommentReactionAction(postId, commentId, LAUGH)).toEqual({ reactions: [] });
   expect(after).not.toHaveBeenCalled();
+});
 
+test("the admin's reaction emails only the comment's author, and isn't held to the reader limit", async () => {
   state.viewer = { user: vilhelm, isAdmin: true };
   await toggleCommentReactionAction(postId, commentId, LAUGH);
   expect(await state.db.select().from(commentReactions)).toMatchObject([{ userId: "admin" }]);
-  expect(after).not.toHaveBeenCalled();
+  expect(after).toHaveBeenCalledTimes(1);
+  await after.mock.calls[0][0]();
+  expect(sendCommentReactionNotice).not.toHaveBeenCalled();
+  expect(sendCommentAuthorEmail).toHaveBeenCalledWith(expect.anything(), { commentId, emoji: "😂", reactor: vilhelm });
+
+  // Off and on 11 more times: every "on" still emails the author.
+  for (let i = 0; i < 11; i++) {
+    await toggleCommentReactionAction(postId, commentId, LAUGH);
+    await toggleCommentReactionAction(postId, commentId, LAUGH);
+  }
+  expect(after).toHaveBeenCalledTimes(12);
 });
 
 test("non-uuid ids → Not found; emoji index 5, -1 or 1.5 → Bad emoji; nothing written", async () => {
