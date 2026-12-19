@@ -37,6 +37,19 @@ export type CommentReactionEmailInput = {
   unsubscribeToken: string;
 };
 
+export type CommentReplyEmailInput = {
+  siteUrl: string;
+  post: { id: string; title: string };
+  /** The author of the comment replied to, who gets the email. */
+  recipientName: string;
+  /** The account name only: readers never see each other's addresses. */
+  replierName: string;
+  reply: { id: string; body: string };
+  /** The comment replied to, as stored; null once it's deleted. */
+  original: string | null;
+  unsubscribeToken: string;
+};
+
 const SITE_NAME = "prytz.nz";
 
 const COMMENTED = `Du får det här mejlet eftersom du har kommenterat ett inlägg på ${SITE_NAME}.`;
@@ -58,10 +71,13 @@ export const escapeHtml = (s: string) =>
 
 const STOP = "Sluta få de här mejlen";
 
-function readerUrls(siteUrl: string, postId: string, unsubscribeToken: string) {
+/** `showCommentId`: the post link also opens the post's comments at that one. */
+function readerUrls(siteUrl: string, postId: string, unsubscribeToken: string, showCommentId?: string) {
   const unsubscribeQuery = new URLSearchParams({ t: unsubscribeToken });
+  const postQuery = new URLSearchParams({ post: postId });
+  if (showCommentId) postQuery.set("show", showCommentId);
   return {
-    postUrl: new URL(`/?${new URLSearchParams({ post: postId })}`, siteUrl).toString(),
+    postUrl: new URL(`/?${postQuery}`, siteUrl).toString(),
     unsubscribeUrl: new URL(`/unsubscribe?${unsubscribeQuery}`, siteUrl).toString(),
     oneClickUrl: new URL(`/unsubscribe/one-click?${unsubscribeQuery}`, siteUrl).toString(),
   };
@@ -168,5 +184,41 @@ export function buildCommentReactionEmail({
     // They get it because they commented, whatever got them on the list first.
     why: COMMENTED,
     urls: readerUrls(siteUrl, post.id, unsubscribeToken),
+  });
+}
+
+const QUOTE_STYLE = "margin:0 0 24px;padding-left:12px;border-left:3px solid #d8d2c8;color:#4a463f;";
+
+/** Someone replied to the recipient's comment: their reply, then the comment it answers, so they know which one. */
+export function buildCommentReplyEmail({
+  siteUrl,
+  post,
+  recipientName,
+  replierName,
+  reply,
+  original,
+  unsubscribeToken,
+}: CommentReplyEmailInput): ReaderEmail {
+  const who = replierName.trim() || "Någon";
+  const subject = `${who} svarade på din kommentar om ${post.title}`;
+  const sentence = `${subject}:`;
+  const yours = "Din kommentar:";
+
+  const e = escapeHtml;
+  const quote = (body: string) => `<p style="${QUOTE_STYLE}">${e(body).replace(/\n/g, "<br>")}</p>`;
+  return readerEmail({
+    subject,
+    title: subject,
+    hello: greeting(recipientName),
+    lines: [sentence, "", reply.body, ...(original === null ? [] : ["", yours, original])],
+    middleHtml: [
+      `<p style="margin:0 0 12px;">${e(sentence)}</p>`,
+      quote(reply.body),
+      ...(original === null
+        ? []
+        : [`<p style="margin:0 0 4px;color:#6b665e;font-size:14px;">${e(yours)}</p>`, quote(original)]),
+    ].join("\n"),
+    why: COMMENTED,
+    urls: readerUrls(siteUrl, post.id, unsubscribeToken, reply.id),
   });
 }

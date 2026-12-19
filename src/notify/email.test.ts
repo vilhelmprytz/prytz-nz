@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildCommentReactionEmail, buildNewPostEmail } from "./email";
+import { buildCommentReactionEmail, buildCommentReplyEmail, buildNewPostEmail } from "./email";
 
 const token = "a".repeat(64);
 const base = {
@@ -158,4 +158,73 @@ test("comment reaction email html: everything escaped, line breaks kept, both UR
   expect(email.html).toContain("Du får det här mejlet eftersom du har kommenterat ett inlägg på prytz.nz.");
   expect(email.html).toContain('lang="sv"');
   expect(email.subject).not.toContain("hej");
+});
+
+const replyBase = {
+  siteUrl: "https://prytz.nz",
+  post: { id: "p1", title: "Milford Sound" },
+  recipientName: "Erik Prytz",
+  replierName: "Vilhelm Prytz",
+  reply: { id: "r1", body: "Iskallt.\nMen värt det." },
+  original: "Vilken utsikt! Var det kallt?",
+  unsubscribeToken: token,
+};
+
+test("comment reply email: subject and plain text, exactly", () => {
+  const email = buildCommentReplyEmail(replyBase);
+  expect(email.subject).toBe("Vilhelm Prytz svarade på din kommentar om Milford Sound");
+  expect(email.text).toBe(
+    [
+      "Hej Erik!",
+      "",
+      "Vilhelm Prytz svarade på din kommentar om Milford Sound:",
+      "",
+      "Iskallt.",
+      "Men värt det.",
+      "",
+      "Din kommentar:",
+      "Vilken utsikt! Var det kallt?",
+      "",
+      "Se inlägget: https://prytz.nz/?post=p1&show=r1",
+      "",
+      "Du får det här mejlet eftersom du har kommenterat ett inlägg på prytz.nz.",
+      `Sluta få de här mejlen: https://prytz.nz/unsubscribe?t=${token}`,
+      "",
+    ].join("\n"),
+  );
+  expect(email.postUrl).toBe("https://prytz.nz/?post=p1&show=r1");
+  expect(email.oneClickUrl).toBe(`https://prytz.nz/unsubscribe/one-click?t=${token}`);
+});
+
+test("comment reply email without the original leaves 'Din kommentar' out", () => {
+  const email = buildCommentReplyEmail({ ...replyBase, original: null });
+  expect(email.text).not.toContain("Din kommentar");
+  expect(email.html).not.toContain("Din kommentar");
+  expect(email.text).toContain("Men värt det.\n\nSe inlägget: https://prytz.nz/?post=p1&show=r1");
+});
+
+test("comment reply email from someone with no name says Någon", () => {
+  const email = buildCommentReplyEmail({ ...replyBase, replierName: " " });
+  expect(email.subject).toBe("Någon svarade på din kommentar om Milford Sound");
+  expect(email.text.split("\n")[2]).toBe("Någon svarade på din kommentar om Milford Sound:");
+});
+
+test("comment reply email html: both bodies escaped, line breaks kept, the post link carries show=", () => {
+  const email = buildCommentReplyEmail({
+    ...replyBase,
+    post: { id: "p1", title: "<b>Milford</b>" },
+    replierName: "<i>Vilhelm</i>",
+    reply: { id: "r1", body: "<u>svar</u> & så\nrad två" },
+    original: "<s>original</s>\nrad två",
+  });
+  expect(email.html).toContain("&lt;u&gt;svar&lt;/u&gt; &amp; så<br>rad två");
+  expect(email.html).toContain("&lt;s&gt;original&lt;/s&gt;<br>rad två");
+  expect(email.html).toContain("Din kommentar:");
+  expect(email.html).toContain("&lt;i&gt;Vilhelm&lt;/i&gt;");
+  expect(email.html).not.toContain("<u>svar");
+  expect(email.html).not.toContain("<s>original");
+  expect(email.html).not.toContain("<i>Vilhelm");
+  expect(email.html).not.toContain("<b>Milford");
+  expect(email.html).toContain(`href="https://prytz.nz/?post=p1&amp;show=r1"`);
+  expect(email.subject).not.toContain("svar<");
 });
