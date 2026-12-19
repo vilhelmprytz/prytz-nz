@@ -47,16 +47,16 @@ export async function addCommentAction(
   const added = viewer.isAdmin ? await addComment(db, input) : await addCommentWithinLimit(db, input, new Date());
   if (added === "limited") return { rateLimited: true };
   // After the response so posting stays quick: one email to the admin per comment (not their own), and one to the
-  // person a reply answers. Each send opens and closes its own connection.
+  // person a reply answers. Each send closes the mailer it's given, so each gets its own.
   const commenter = viewer.user;
   const toAdmin = !viewer.isAdmin;
   const { replyToUserId } = added;
   if (toAdmin || replyToUserId) {
     after(async () => {
-      const deps = { db, ...noticeDepsFromEnv(getEnv()) };
-      if (toAdmin) await sendCommentNotice(deps, { postId, body: parsed, commenter, replyToUserId });
+      const deps = () => ({ db, ...noticeDepsFromEnv(getEnv()) });
+      if (toAdmin) await sendCommentNotice(deps(), { postId, body: parsed, commenter, replyToUserId });
       if (replyToUserId) {
-        await sendCommentReplyEmail(deps, { commentId: added.id, replier: { id: commenter.id, name: commenter.name } });
+        await sendCommentReplyEmail(deps(), { commentId: added.id, replier: { id: commenter.id, name: commenter.name } });
       }
     });
   }

@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
 }));
 
 const after = vi.hoisted(() => vi.fn<(callback: () => unknown) => void>());
-type Send = (deps: { db: unknown }, input: unknown) => Promise<void>;
+type Send = (deps: { db: unknown; mailer?: unknown }, input: unknown) => Promise<void>;
 const sendCommentNotice = vi.hoisted(() => vi.fn<Send>(async () => {}));
 const sendCommentReplyEmail = vi.hoisted(() => vi.fn<Send>(async () => {}));
 
@@ -26,7 +26,8 @@ vi.mock("@/gate/access", () => ({
 vi.mock("@/auth/viewer", () => ({ getViewer: async () => state.viewer }));
 vi.mock("@/db/client", () => ({ getDb: () => state.db }));
 vi.mock("@/env", () => ({ getEnv: () => ({}) }));
-vi.mock("@/notify/admin-notices", () => ({ noticeDepsFromEnv: () => ({}), sendCommentNotice }));
+// A new mailer each time, as the real one: each send closes the mailer it was given.
+vi.mock("@/notify/admin-notices", () => ({ noticeDepsFromEnv: () => ({ mailer: {} }), sendCommentNotice }));
 vi.mock("@/notify/comment-reply", () => ({ sendCommentReplyEmail }));
 
 const { addCommentAction, deleteCommentAction } = await import("./actions");
@@ -158,7 +159,8 @@ test("adding or deleting a comment returns the list with other comments' reactio
 async function eriksComment(): Promise<string> {
   const [c] = await state.db
     .insert(comments)
-    .values({ postId, userId: "a", body: "Var det kallt?" })
+    // A minute back: two comments with the same timestamp would list in random (id) order.
+    .values({ postId, userId: "a", body: "Var det kallt?", createdAt: new Date(Date.now() - 60_000) })
     .returning({ id: comments.id });
   return c.id;
 }
@@ -174,6 +176,8 @@ test("a reader's reply stores whom it answers, returns replyTo, and schedules th
   await after.mock.calls[0][0]();
   expect(onlyInput(sendCommentNotice)).toEqual({ postId, body: "Iskallt.", commenter: mum, replyToUserId: "a" });
   expect(onlyInput(sendCommentReplyEmail)).toEqual({ commentId: reply.id, replier: { id: "b", name: "Mum" } });
+  // The admin email closes its mailer, so the reply email needs its own.
+  expect(sendCommentNotice.mock.calls[0][0].mailer === sendCommentReplyEmail.mock.calls[0][0].mailer).toBe(false);
 });
 
 test("the admin's reply schedules only the reply email", async () => {
