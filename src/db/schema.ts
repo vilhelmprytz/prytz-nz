@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigserial,
   boolean,
   check,
@@ -101,7 +102,7 @@ export const reactions = pgTable(
   (t) => [primaryKey({ columns: [t.postId, t.userId, t.emoji] })],
 );
 
-/** Flat, oldest first, plain text. Deleting removes the row. */
+/** Flat, oldest first, plain text. A reply names whom it answers (and which comment); deleting removes the row. */
 export const comments = pgTable(
   "comments",
   {
@@ -113,6 +114,9 @@ export const comments = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     body: text("body").notNull(),
+    // Both null for an ordinary comment. The person stays when the answered comment is deleted, so "@Erik" does too.
+    replyToUserId: text("reply_to_user_id").references(() => user.id, { onDelete: "set null" }),
+    replyToCommentId: uuid("reply_to_comment_id").references((): AnyPgColumn => comments.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
