@@ -99,3 +99,47 @@ test("a failed insert doesn't carry the comment text in its error", async () => 
   expect(String((error as Error).message)).not.toContain("hemlig text");
   expect((error as Error).cause).toBeUndefined();
 });
+
+test("addComment with replyToCommentId stores the comment and its author, and returns them", async () => {
+  const [eriks] = await db.insert(comments).values({ postId, userId: "a", body: "Var det kallt?" }).returning({ id: comments.id });
+  const added = await addComment(db, { postId, userId: "b", body: "Iskallt.", replyToCommentId: eriks.id });
+  expect(added).toEqual({ id: expect.any(String), replyToUserId: "a" });
+  const [row] = await db.select().from(comments).where(eq(comments.id, added.id));
+  expect(row).toMatchObject({ userId: "b", body: "Iskallt.", replyToUserId: "a", replyToCommentId: eriks.id });
+});
+
+test("a reply to a comment on another post, a missing comment, or your own comment is stored as an ordinary comment", async () => {
+  const [elsewhere, mine] = await db
+    .insert(comments)
+    .values([
+      { postId: otherPostId, userId: "a", body: "Annan" },
+      { postId, userId: "b", body: "Min" },
+    ])
+    .returning({ id: comments.id });
+  for (const replyToCommentId of [elsewhere.id, "00000000-0000-0000-0000-000000000000", mine.id]) {
+    const added = await addComment(db, { postId, userId: "b", body: "Svar", replyToCommentId });
+    expect(added.replyToUserId).toBeNull();
+    const [row] = await db.select().from(comments).where(eq(comments.id, added.id));
+    expect(row).toMatchObject({ body: "Svar", replyToUserId: null, replyToCommentId: null });
+  }
+});
+
+test("listComments returns replyToName: the name, null for ordinary comments", async () => {
+  const [eriks] = await db
+    .insert(comments)
+    .values({ postId, userId: "a", body: "Var det kallt?", createdAt: new Date("2026-11-28T13:00:00Z") })
+    .returning({ id: comments.id });
+  await db.insert(comments).values({
+    postId,
+    userId: "b",
+    body: "Iskallt.",
+    replyToUserId: "a",
+    replyToCommentId: eriks.id,
+    createdAt: new Date("2026-11-28T14:00:00Z"),
+  });
+  const rows = await listComments(db, [postId]);
+  expect(rows.map((r) => [r.name, r.body, r.replyToName])).toEqual([
+    ["Erik Prytz", "Var det kallt?", null],
+    ["Mum", "Iskallt.", "Erik Prytz"],
+  ]);
+});

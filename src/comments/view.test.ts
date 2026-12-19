@@ -16,6 +16,7 @@ const row = (r: Partial<CommentRow> & Pick<CommentRow, "id" | "userId" | "create
   postId: "p1",
   name: "Erik Prytz",
   body: "Hej",
+  replyToName: null,
   ...r,
 });
 
@@ -27,8 +28,8 @@ test("toCommentViews: oldest first, 'Någon' for an empty name, canDelete for au
 
   const asA = toCommentViews(rows, [], { userId: "a", isAdmin: false }, now);
   expect(asA).toEqual([
-    { id: "c1", name: "Erik Prytz", body: "Hej", createdAt: "2026-11-28T13:05:00.000Z", when: "28 nov 14:05", canDelete: true, reactions: [] },
-    { id: "c2", name: "Någon", body: "Andra", createdAt: "2026-11-28T14:00:00.000Z", when: "28 nov 15:00", canDelete: false, reactions: [] },
+    { id: "c1", name: "Erik Prytz", body: "Hej", createdAt: "2026-11-28T13:05:00.000Z", when: "28 nov 14:05", canDelete: true, replyTo: null, canReply: false, reactions: [] },
+    { id: "c2", name: "Någon", body: "Andra", createdAt: "2026-11-28T14:00:00.000Z", when: "28 nov 15:00", canDelete: false, replyTo: null, canReply: true, reactions: [] },
   ]);
   expect(Object.keys(asA[0])).not.toContain("userId");
   expect(Object.keys(asA[0])).not.toContain("postId");
@@ -59,6 +60,28 @@ test("toCommentViews: each comment gets its own reactions, the viewer's as Du", 
     ["c1", [{ emoji: "❤️", count: 2, names: ["Du", "Anna"], mine: true }]],
     ["c2", [{ emoji: "😂", count: 1, names: ["Anna"], mine: false }]],
   ]);
+});
+
+test("toCommentViews: replyTo is the name, 'Någon' when empty, null for ordinary comments", () => {
+  const rows = [
+    row({ id: "c1", userId: "a", replyToName: "Erik Prytz", createdAt: new Date("2026-11-28T13:00:00Z") }),
+    row({ id: "c2", userId: "a", replyToName: "  ", createdAt: new Date("2026-11-28T14:00:00Z") }),
+    row({ id: "c3", userId: "a", createdAt: new Date("2026-11-28T15:00:00Z") }),
+  ];
+  expect(toCommentViews(rows, [], { userId: "b", isAdmin: false }, now).map((c) => c.replyTo)).toEqual([
+    "Erik Prytz",
+    "Någon",
+    null,
+  ]);
+});
+
+test("toCommentViews: canReply false on your own comments, true on others' and when signed out", () => {
+  const rows = [
+    row({ id: "c1", userId: "a", createdAt: new Date("2026-11-28T13:00:00Z") }),
+    row({ id: "c2", userId: "b", createdAt: new Date("2026-11-28T14:00:00Z") }),
+  ];
+  expect(toCommentViews(rows, [], { userId: "a", isAdmin: true }, now).map((c) => c.canReply)).toEqual([false, true]);
+  expect(toCommentViews(rows, [], { userId: null, isAdmin: false }, now).map((c) => c.canReply)).toEqual([true, true]);
 });
 
 test("visibleComments: all up to 3; the newest 2 beyond that unless expanded", () => {

@@ -1,6 +1,15 @@
 import { summarizeReactions, type CommentReactionRow, type ReactionSummary } from "@/reactions/summary";
 
-export type CommentRow = { id: string; postId: string; userId: string; name: string; body: string; createdAt: Date };
+export type CommentRow = {
+  id: string;
+  postId: string;
+  userId: string;
+  name: string;
+  body: string;
+  createdAt: Date;
+  /** Whom a reply answers (their account name); null for an ordinary comment or once that account is gone. */
+  replyToName: string | null;
+};
 
 /** What the browser gets: no user ids, no email addresses. `when` is formatted on the server. */
 export type CommentView = {
@@ -10,6 +19,10 @@ export type CommentView = {
   createdAt: string;
   when: string;
   canDelete: boolean;
+  /** Whom it answers, shown as "@name"; null for an ordinary comment. */
+  replyTo: string | null;
+  /** Svara shows: not on your own comments; on every comment when signed out (tapping it signs you in). */
+  canReply: boolean;
   reactions: ReactionSummary[];
 };
 
@@ -57,6 +70,8 @@ export function toCommentViews(
       createdAt: row.createdAt.toISOString(),
       when: formatCommentTime(row.createdAt, now),
       canDelete: viewer.isAdmin || (viewer.userId !== null && row.userId === viewer.userId),
+      replyTo: row.replyToName === null ? null : row.replyToName.trim() || "Någon",
+      canReply: viewer.userId === null || row.userId !== viewer.userId,
       reactions: summarizeReactions(
         reactionRows.filter((r) => r.commentId === row.id),
         viewer.userId,
