@@ -22,8 +22,16 @@ async function userId(email: string): Promise<string> {
   return row.id;
 }
 
-async function seedComment(postId: string, email: string, body: string, createdAt = new Date()): Promise<string> {
-  const [row] = await sql<{ id: string }[]>`insert into comments (post_id, user_id, body, created_at) values (${postId}, ${await userId(email)}, ${body}, ${createdAt}) returning id`;
+/** `replyTo`: the comment this one answers, and its author's email. */
+async function seedComment(
+  postId: string,
+  email: string,
+  body: string,
+  createdAt = new Date(),
+  replyTo?: { email: string; commentId: string },
+): Promise<string> {
+  const replyToUser = replyTo ? await userId(replyTo.email) : null;
+  const [row] = await sql<{ id: string }[]>`insert into comments (post_id, user_id, body, created_at, reply_to_user_id, reply_to_comment_id) values (${postId}, ${await userId(email)}, ${body}, ${createdAt}, ${replyToUser}, ${replyTo?.commentId ?? null}) returning id`;
   return row.id;
 }
 
@@ -203,6 +211,124 @@ test.describe("signed-in reader", () => {
     await expect(page).toHaveURL(`/?post=${ids.museum}`);
     await expect(commentsOf(page, ids.museum).getByRole("textbox", { name: "Skriv en kommentar" })).toBeVisible();
   });
+  test("Svara on someone else's comment sends a reply shown as @name, also after a reload", async ({ page }) => {
+    const ids = seedIds();
+    await sql`delete from comment_log`;
+    await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Välkomna till museet");
+    await page.goto(`/?post=${ids.museum}`);
+    const section = commentsOf(page, ids.museum);
+    const admins = section.getByTestId("comment").filter({ hasText: "Välkomna till museet" });
+    await admins.getByRole("button", { name: "Svara", exact: true }).click();
+
+    await expect(section.getByText("Svarar Vilhelm Prytz")).toBeVisible();
+    const box = section.getByRole("textbox", { name: "Skriv en kommentar" });
+    await expect(box).toBeFocused();
+    await expect(box).toHaveAttribute("placeholder", "Skriv ett svar…");
+    await box.fill("Tack för tipset!");
+    await section.getByRole("button", { name: "Skicka" }).click();
+
+    const reply = section.getByTestId("comment").filter({ hasText: "Tack för tipset!" });
+    await expect(reply).toContainText("@Vilhelm Prytz Tack för tipset!");
+    await expect(section.getByText("Svarar Vilhelm Prytz")).toHaveCount(0);
+    await expect(box).toHaveAttribute("placeholder", "Skriv en kommentar…");
+    await page.reload();
+    await expect(reply).toContainText("@Vilhelm Prytz Tack för tipset!");
+    const [row] = await sql<{ reply_to_user_id: string | null }[]>`select reply_to_user_id from comments where body = 'Tack för tipset!'`;
+    expect(row.reply_to_user_id).toBe(await userId(E2E_ENV.ADMIN_EMAIL));
+    await sql`delete from comments`;
+    await sql`delete from comment_log`;
+  });
+
+  test("✕ sends an ordinary comment", async ({ page }) => {
+    const ids = seedIds();
+    await sql`delete from comment_log`;
+    await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Fråga mig");
+    await page.goto(`/?post=${ids.museum}`);
+    const section = commentsOf(page, ids.museum);
+    await section.getByTestId("comment").getByRole("button", { name: "Svara", exact: true }).click();
+    const box = section.getByRole("textbox", { name: "Skriv en kommentar" });
+    await box.fill("Bara en kommentar");
+    await section.getByRole("button", { name: "Svara inte" }).click();
+    await expect(section.getByText("Svarar Vilhelm Prytz")).toHaveCount(0);
+    await expect(box).toHaveValue("Bara en kommentar");
+    await section.getByRole("button", { name: "Skicka" }).click();
+
+    const mine = section.getByTestId("comment").filter({ hasText: "Bara en kommentar" });
+    await expect(mine).toBeVisible();
+    await expect(mine).not.toContainText("@");
+    const [row] = await sql<{ reply_to_user_id: string | null }[]>`select reply_to_user_id from comments where body = 'Bara en kommentar'`;
+    expect(row.reply_to_user_id).toBeNull();
+    await sql`delete from comments`;
+    await sql`delete from comment_log`;
+  });
+
+  test("no Svara on your own comment", async ({ page }) => {
+    const ids = seedIds();
+    await seedComment(ids.museum, "reader@e2e.test", "Min egen");
+    await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Vilhelms");
+    await page.goto(`/?post=${ids.museum}`);
+    const section = commentsOf(page, ids.museum);
+    const mine = section.getByTestId("comment").filter({ hasText: "Min egen" });
+    await expect(mine.getByRole("button", { name: "Ta bort" })).toBeVisible();
+    await expect(mine.getByRole("button", { name: "Svara", exact: true })).toHaveCount(0);
+    const theirs = section.getByTestId("comment").filter({ hasText: "Vilhelms" });
+    await expect(theirs.getByRole("button", { name: "Svara", exact: true })).toBeVisible();
+    await sql`delete from comments`;
+  });
+
+  test("back from Google sign-in with replyTo: the box is focused with 'Svarar <name>', the URL is cleaned", async ({ page }) => {
+    const ids = seedIds();
+    const id = await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Hej läsare");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/?post=${ids.museum}&replyTo=${id}`);
+    const section = commentsOf(page, ids.museum);
+    const box = section.getByRole("textbox", { name: "Skriv en kommentar" });
+    await expect(box).toBeFocused();
+    await expect(section.getByText("Svarar Vilhelm Prytz")).toBeVisible();
+    await expect(page).toHaveURL(`/?post=${ids.museum}`);
+    await expect(box).toBeInViewport();
+    await sql`delete from comments`;
+  });
+
+  test("back from Google sign-in with replyTo to your own or a deleted comment: focused without 'Svarar', URL cleaned", async ({ page }) => {
+    const ids = seedIds();
+    const own = await seedComment(ids.museum, "reader@e2e.test", "Min");
+    for (const id of [own, "00000000-0000-0000-0000-000000000000"]) {
+      await page.goto(`/?post=${ids.museum}&replyTo=${id}`);
+      const section = commentsOf(page, ids.museum);
+      await expect(section.getByRole("textbox", { name: "Skriv en kommentar" })).toBeFocused();
+      await expect(page).toHaveURL(`/?post=${ids.museum}`);
+      await expect(section.getByText(/^Svarar /)).toHaveCount(0);
+    }
+    await sql`delete from comments`;
+  });
+
+  test("the email link to a folded reply expands the list and shows it; to a deleted one just opens the post", async ({ page }) => {
+    const ids = seedIds();
+    const at = (minute: number) => new Date(Date.UTC(2026, 10, 28, 12, minute));
+    const first = await seedComment(ids.stockholm, E2E_ENV.ADMIN_EMAIL, "Ett", at(0));
+    await seedComment(ids.stockholm, E2E_ENV.ADMIN_EMAIL, "Två", at(1));
+    const reply = await seedComment(ids.stockholm, "reader@e2e.test", "Tre är ett svar", at(2), {
+      email: E2E_ENV.ADMIN_EMAIL,
+      commentId: first,
+    });
+    await seedComment(ids.stockholm, E2E_ENV.ADMIN_EMAIL, "Fyra", at(3));
+    await seedComment(ids.stockholm, E2E_ENV.ADMIN_EMAIL, "Fem", at(4));
+    const section = commentsOf(page, ids.stockholm);
+
+    await page.goto(`/?post=${ids.stockholm}&show=${reply}`);
+    await expect(section.getByTestId("comment")).toHaveCount(5);
+    await expect(section.getByRole("button", { name: "Visa alla 5 kommentarer" })).toHaveCount(0);
+    const shown = section.getByTestId("comment").filter({ hasText: "Tre är ett svar" });
+    await expect(shown).toContainText("@Vilhelm Prytz Tre är ett svar");
+    await expect(shown).toBeInViewport();
+    await expect(page).toHaveURL(`/?post=${ids.stockholm}`);
+
+    await page.goto(`/?post=${ids.stockholm}&show=00000000-0000-0000-0000-000000000000`);
+    await expect(section.getByRole("button", { name: "Visa alla 5 kommentarer" })).toBeVisible();
+    await expect(page).toHaveURL(`/?post=${ids.stockholm}`);
+    await sql`delete from comments`;
+  });
 });
 
 test.describe("admin", () => {
@@ -217,6 +343,28 @@ test.describe("admin", () => {
     page.once("dialog", (dialog) => void dialog.accept());
     await comment.getByRole("button", { name: "Ta bort" }).click();
     await expect(comment).toHaveCount(0);
+  });
+});
+
+test.describe("admin, answering", () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test("deleting the comment you're answering clears 'Svarar'", async ({ page }) => {
+    const ids = seedIds();
+    await seedComment(ids.landed, "reader@e2e.test", "Svara på mig");
+    await page.goto(`/?post=${ids.landed}`);
+    const section = commentsOf(page, ids.landed);
+    const comment = section.getByTestId("comment");
+    await comment.getByRole("button", { name: "Svara", exact: true }).click();
+    await expect(section.getByText("Svarar Mum")).toBeVisible();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await comment.getByRole("button", { name: "Ta bort" }).click();
+    await expect(comment).toHaveCount(0);
+    await expect(section.getByText("Svarar Mum")).toHaveCount(0);
+    await expect(section.getByRole("textbox", { name: "Skriv en kommentar" })).toHaveAttribute(
+      "placeholder",
+      "Skriv en kommentar…",
+    );
   });
 });
 
@@ -258,6 +406,27 @@ test.describe("gated but signed out, reacting to a comment", () => {
     expect((await signIn).postDataJSON()).toMatchObject({
       provider: "google",
       callbackURL: `/?post=${ids.museum}&commentReact=${id}.2`,
+    });
+    await sql`delete from comments`;
+  });
+});
+
+test.describe("gated but signed out, replying", () => {
+  test.use({ extraHTTPHeaders: { "x-forwarded-for": "203.0.113.33" } });
+
+  test("Svara starts Google sign-in with the replyTo callback", async ({ page }) => {
+    const ids = seedIds();
+    const id = await seedComment(ids.museum, E2E_ENV.ADMIN_EMAIL, "Svara mig");
+    await page.goto("/unlock");
+    await page.getByLabel("Lösenord").fill(E2E_ENV.FAMILY_PASSWORD);
+    await page.getByRole("button", { name: "Öppna" }).click();
+    await expect(page).toHaveURL("/");
+    const comment = commentsOf(page, ids.museum).getByTestId("comment");
+    const signIn = page.waitForRequest(/\/api\/auth\/sign-in\/social/);
+    await comment.getByRole("button", { name: "Svara", exact: true }).click();
+    expect((await signIn).postDataJSON()).toMatchObject({
+      provider: "google",
+      callbackURL: `/?post=${ids.museum}&replyTo=${id}`,
     });
     await sql`delete from comments`;
   });

@@ -275,6 +275,42 @@ test("sendCommentNotice for a deleted post sends nothing; no SMTP sends nothing;
   expect(failing.close).toHaveBeenCalledTimes(1);
 });
 
+test("comment notice for a reply: 'replied to Anna Lind on …', exactly", () => {
+  const notice = buildCommentNotice({
+    siteUrl,
+    commenter,
+    body: "Iskallt.",
+    post: { id: "p1", title: "Milford Sound" },
+    replyTo: "Anna Lind",
+  });
+  expect(notice.subject).toBe("Erik Prytz replied to Anna Lind on Milford Sound");
+  expect(notice.text).toBe(
+    "Erik Prytz (erik@gmail.com) replied to Anna Lind on Milford Sound:\n\nIskallt.\n\nSee the post: https://prytz.nz/?post=p1\n",
+  );
+});
+
+test("sendCommentNotice for a reply to the admin says 'replied to you'; to a nameless reader, their address; to a deleted user, 'commented'", async () => {
+  await db.insert(user).values([
+    { id: "admin", name: "Vilhelm Prytz", email: "Admin@Example.com", emailVerified: true },
+    { id: "nameless", name: "", email: "anna@example.com", emailVerified: true },
+  ]);
+  const { mailer, sent } = fakeMailer();
+  const { deps: d } = deps(mailer);
+  const send = (replyToUserId: string | null) =>
+    sendCommentNotice({ ...d, db }, { postId, body: "Tack!", commenter, replyToUserId });
+  await send("admin");
+  await send("nameless");
+  await send("gone");
+  await send(null);
+  expect(sent.map((e) => e.subject)).toEqual([
+    "Erik Prytz replied to you on Milford Sound",
+    "Erik Prytz replied to anna@example.com on Milford Sound",
+    "Erik Prytz commented on Milford Sound",
+    "Erik Prytz commented on Milford Sound",
+  ]);
+  expect(sent[0].text.split("\n")[0]).toBe("Erik Prytz (erik@gmail.com) replied to you on Milford Sound:");
+});
+
 const milford = { id: "p1", title: "Milford Sound" };
 
 test("comment reaction notice: subject and text, exactly", () => {

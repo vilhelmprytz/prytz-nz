@@ -375,6 +375,30 @@
   text-decoration: underline;
 }
 
+.commentReply {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 13px var(--body-font);
+  cursor: pointer;
+}
+
+.commentReply:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* Svara already pushed the buttons right. */
+.commentReply + .commentDelete {
+  margin-left: 0;
+}
+
+.commentReplyTo {
+  font-weight: 600;
+}
+
 .commentBody {
   margin: 2px 0 0;
   font-size: 15px;
@@ -458,6 +482,28 @@
 .commentForm {
   display: grid;
   gap: 8px;
+}
+
+.commentReplying {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.commentReplyCancel {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 13px var(--body-font);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.commentReplyCancel:hover {
+  color: var(--ink);
 }
 
 .commentBox {

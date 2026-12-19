@@ -10,6 +10,7 @@ let db: Db;
 let postId: string;
 let draftId: string;
 
+const added = { id: expect.any(String), replyToUserId: null };
 const add = (now: Date, userId = "a") => addCommentWithinLimit(db, { postId, userId, body: "Hej" }, now);
 
 beforeEach(async () => {
@@ -23,7 +24,7 @@ beforeEach(async () => {
 });
 
 test("5 comments in 10 minutes are added; the 6th is refused and not stored", async () => {
-  for (const m of [0, 1, 2, 3, 4]) expect(await add(at(m))).toBe("added");
+  for (const m of [0, 1, 2, 3, 4]) expect(await add(at(m))).toMatchObject(added);
   expect(await add(at(5))).toBe("limited");
   expect(await db.select().from(comments)).toHaveLength(5);
 });
@@ -31,14 +32,14 @@ test("5 comments in 10 minutes are added; the 6th is refused and not stored", as
 test("a slot frees once the oldest of the 5 is 10 minutes old", async () => {
   for (const m of [0, 1, 2, 3, 4]) await add(at(m));
   expect(await add(at(9))).toBe("limited");
-  expect(await add(at(10))).toBe("added");
+  expect(await add(at(10))).toMatchObject(added);
 });
 
 test("at most 50 a day, however spread out", async () => {
-  for (let i = 0; i < 50; i++) expect(await add(at(i * 15))).toBe("added");
+  for (let i = 0; i < 50; i++) expect(await add(at(i * 15))).toMatchObject(added);
   expect(await add(at(50 * 15))).toBe("limited");
   // The first one is a day old: one slot back.
-  expect(await add(at(24 * 60))).toBe("added");
+  expect(await add(at(24 * 60))).toMatchObject(added);
 });
 
 test("deleting comments doesn't give slots back", async () => {
@@ -50,12 +51,12 @@ test("deleting comments doesn't give slots back", async () => {
 test("each person has their own limit", async () => {
   for (const m of [0, 1, 2, 3, 4]) await add(at(m), "a");
   expect(await add(at(5), "a")).toBe("limited");
-  expect(await add(at(5), "b")).toBe("added");
+  expect(await add(at(5), "b")).toMatchObject(added);
 });
 
 test("parallel comments can't get past the limit", async () => {
   const results = await Promise.all(Array.from({ length: 12 }, () => add(at(0))));
-  expect(results.filter((r) => r === "added")).toHaveLength(5);
+  expect(results.filter((r) => r !== "limited")).toHaveLength(5);
   expect(results.filter((r) => r === "limited")).toHaveLength(7);
   expect(await db.select().from(comments)).toHaveLength(5);
 });

@@ -1,7 +1,7 @@
 import { and, count, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { commentLog } from "@/db/schema";
-import { addComment } from "./repo";
+import { addComment, type AddedComment } from "./repo";
 
 /** Per reader: 5 comments in any 10 minutes and 50 in any 24 hours. The admin has no limit. */
 export const COMMENT_LIMITS = [
@@ -27,15 +27,15 @@ async function isOverLimit(db: Db, userId: string, now: Date): Promise<boolean> 
  */
 export async function addCommentWithinLimit(
   db: Db,
-  input: { postId: string; userId: string; body: string },
+  input: Parameters<typeof addComment>[1],
   now: Date,
-): Promise<"added" | "limited"> {
+): Promise<AddedComment | "limited"> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`comment:${input.userId}`}))`);
     if (await isOverLimit(tx, input.userId, now)) return "limited";
-    await addComment(tx, input);
+    const added = await addComment(tx, input);
     await tx.insert(commentLog).values({ userId: input.userId, createdAt: now });
     await tx.delete(commentLog).where(lt(commentLog.createdAt, new Date(now.getTime() - RETENTION_MS)));
-    return "added";
+    return added;
   });
 }

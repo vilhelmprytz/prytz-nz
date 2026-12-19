@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getViewer } from "@/auth/viewer";
+import { parseCommentId } from "@/comments/pending";
 import { TripLayout } from "@/components/feed/TripLayout";
 import { getDb } from "@/db/client";
 import { hasGateCookie } from "@/gate/access";
@@ -15,7 +16,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const [hasGate, viewer] = await Promise.all([hasGateCookie(), getViewer(await headers())]);
   if (!hasGate && !viewer.isAdmin) redirect("/unlock");
 
-  const { post, react, comment, commentReact } = await searchParams;
+  const { post, react, comment, commentReact, replyTo, show } = await searchParams;
   const focusPostId = typeof post === "string" && UUID_RE.test(post) ? post : null;
   const reactIndex = typeof react === "string" ? Number(react) : NaN;
   const pendingReact =
@@ -26,6 +27,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const commentReaction = parseCommentReact(commentReact);
   const pendingCommentReact =
     focusPostId && viewer.user && commentReaction ? { postId: focusPostId, ...commentReaction } : null;
+  // Back from Google after tapping Svara: the comment to answer.
+  const replyToId = parseCommentId(replyTo);
+  const pendingReply = focusPostId && viewer.user && replyToId ? { postId: focusPostId, commentId: replyToId } : null;
+  // From a reply email: the comment to show, for anyone.
+  const showId = parseCommentId(show);
+  const showComment = focusPostId && showId ? { postId: focusPostId, commentId: showId } : null;
 
   const db = getDb();
   const [page, route] = await Promise.all([
@@ -41,6 +48,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       pendingReact={pendingReact}
       pendingComment={pendingComment}
       pendingCommentReact={pendingCommentReact}
+      pendingReply={pendingReply}
+      showComment={showComment}
     />
   );
 }
