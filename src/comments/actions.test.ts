@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Viewer } from "@/auth/viewer";
 import type { Db } from "@/db/client";
@@ -11,7 +12,8 @@ const state = vi.hoisted(() => ({
 }));
 
 const after = vi.hoisted(() => vi.fn<(callback: () => unknown) => void>());
-const sendCommentNotice = vi.hoisted(() => vi.fn(async () => {}));
+const sendCommentNotice = vi.hoisted(() => vi.fn(async (_deps: { db: unknown }, _input: unknown) => {}));
+const sendCommentReplyEmail = vi.hoisted(() => vi.fn(async (_deps: { db: unknown }, _input: unknown) => {}));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/server", () => ({ after }));
@@ -24,8 +26,19 @@ vi.mock("@/auth/viewer", () => ({ getViewer: async () => state.viewer }));
 vi.mock("@/db/client", () => ({ getDb: () => state.db }));
 vi.mock("@/env", () => ({ getEnv: () => ({}) }));
 vi.mock("@/notify/admin-notices", () => ({ noticeDepsFromEnv: () => ({}), sendCommentNotice }));
+vi.mock("@/notify/comment-reply", () => ({ sendCommentReplyEmail }));
 
 const { addCommentAction, deleteCommentAction } = await import("./actions");
+
+/**
+ * The input of a send's only call, on this test's database. Not `toHaveBeenCalledWith`: on a mismatch it prints the
+ * arguments, and the deps carry the whole database, which takes minutes to format.
+ */
+function onlyInput(send: typeof sendCommentNotice): unknown {
+  expect(send.mock.calls.length).toBe(1);
+  expect(send.mock.calls[0][0].db === state.db).toBe(true);
+  return send.mock.calls[0][1];
+}
 
 const mum = { id: "b", name: "Mum", email: "mum@example.com", emailVerified: true };
 const vilhelm = { id: "admin", name: "Vilhelm Prytz", email: "admin@example.com", emailVerified: true };
@@ -37,6 +50,7 @@ beforeEach(async () => {
   state.viewer = { user: mum, isAdmin: false };
   after.mockClear();
   sendCommentNotice.mockClear();
+  sendCommentReplyEmail.mockClear();
   await state.db.insert(user).values([
     { id: "a", name: "Erik Prytz", email: "erik@example.com" },
     { ...mum },
@@ -71,11 +85,13 @@ test("a reader's comment is stored trimmed, returned in the list, and schedules 
 
   expect(after).toHaveBeenCalledTimes(1);
   await after.mock.calls[0][0]();
-  expect(sendCommentNotice).toHaveBeenCalledWith(expect.objectContaining({ db: state.db }), {
+  expect(onlyInput(sendCommentNotice)).toEqual({
     postId,
     body: "Vilken utsikt!\nVar det kallt?",
     commenter: mum,
+    replyToUserId: null,
   });
+  expect(sendCommentReplyEmail.mock.calls.length).toBe(0);
 });
 
 test("the admin's own comment sends no email", async () => {
@@ -136,4 +152,55 @@ test("adding or deleting a comment returns the list with other comments' reactio
   const mine = "comments" in added ? added.comments[1].id : "";
   const deleted = await deleteCommentAction(postId, mine);
   expect(deleted).toEqual({ comments: [expect.objectContaining({ id: eriks.id, reactions: vilhelmsHeart })] });
+});
+
+async function eriksComment(): Promise<string> {
+  const [c] = await state.db
+    .insert(comments)
+    .values({ postId, userId: "a", body: "Var det kallt?" })
+    .returning({ id: comments.id });
+  return c.id;
+}
+
+test("a reader's reply stores whom it answers, returns replyTo, and schedules the admin email and the reply email", async () => {
+  const eriks = await eriksComment();
+  const result = await addCommentAction(postId, "Iskallt.", eriks);
+  expect(result).toMatchObject({ comments: [{ id: eriks, replyTo: null }, { body: "Iskallt.", replyTo: "Erik Prytz" }] });
+  const [, reply] = await state.db.select().from(comments).orderBy(comments.createdAt);
+  expect(reply).toMatchObject({ userId: "b", replyToUserId: "a", replyToCommentId: eriks });
+
+  expect(after).toHaveBeenCalledTimes(1);
+  await after.mock.calls[0][0]();
+  expect(onlyInput(sendCommentNotice)).toEqual({ postId, body: "Iskallt.", commenter: mum, replyToUserId: "a" });
+  expect(onlyInput(sendCommentReplyEmail)).toEqual({ commentId: reply.id, replier: { id: "b", name: "Mum" } });
+});
+
+test("the admin's reply schedules only the reply email", async () => {
+  state.viewer = { user: vilhelm, isAdmin: true };
+  const eriks = await eriksComment();
+  await addCommentAction(postId, "Iskallt.", eriks);
+  expect(after).toHaveBeenCalledTimes(1);
+  await after.mock.calls[0][0]();
+  expect(sendCommentNotice.mock.calls.length).toBe(0);
+  expect(onlyInput(sendCommentReplyEmail)).toEqual({
+    commentId: expect.any(String),
+    replier: { id: "admin", name: "Vilhelm Prytz" },
+  });
+});
+
+test("a reply to a comment deleted meanwhile is saved as an ordinary comment and emails only the admin", async () => {
+  const eriks = await eriksComment();
+  await state.db.delete(comments).where(eq(comments.id, eriks));
+  const result = await addCommentAction(postId, "Iskallt.", eriks);
+  expect(result).toMatchObject({ comments: [{ body: "Iskallt.", replyTo: null }] });
+  await after.mock.calls[0][0]();
+  expect(onlyInput(sendCommentNotice)).toMatchObject({ replyToUserId: null });
+  expect(sendCommentReplyEmail.mock.calls.length).toBe(0);
+});
+
+test("a malformed replyToCommentId throws 'Not found' and stores nothing", async () => {
+  await expect(addCommentAction(postId, "Hej", "nope")).rejects.toThrow("Not found");
+  await expect(addCommentAction(postId, "Hej", 42 as unknown as string)).rejects.toThrow("Not found");
+  expect(await state.db.select().from(comments)).toEqual([]);
+  expect(after).not.toHaveBeenCalled();
 });
