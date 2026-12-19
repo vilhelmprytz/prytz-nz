@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/auth/auth-client";
 import { COMMENT_MAX_LENGTH } from "@/comments/body";
 import { addCommentAction, deleteCommentAction, type CommentResult } from "@/comments/actions";
+import { replyCallback } from "@/comments/pending";
 import { visibleComments, type CommentView } from "@/comments/view";
 import { toggleCommentReactionAction } from "@/reactions/actions";
 import { REACTIONS } from "@/reactions/emoji";
@@ -19,6 +20,8 @@ export function CommentSection({
   signedIn,
   focusBox,
   pendingReact,
+  pendingReply,
+  showComment,
 }: {
   postId: string;
   initial: CommentView[];
@@ -27,12 +30,26 @@ export function CommentSection({
   focusBox?: boolean;
   /** Set after the Google round trip: the reaction the reader tapped on one of this post's comments. */
   pendingReact?: { commentId: string; index: number };
+  /** Set after the Google round trip from Svara: the comment to answer. */
+  pendingReply?: string;
+  /** Set from a reply email's link: the comment to open the list at. */
+  showComment?: string;
 }) {
   const router = useRouter();
   const [all, setAll] = useState(initial);
-  // A pending reaction may be on a comment the fold would hide.
-  const [expanded, setExpanded] = useState(pendingReact !== undefined);
+  // A pending reaction, or the comment an email links to, may be on a comment the fold would hide.
+  const [expanded, setExpanded] = useState(
+    pendingReact !== undefined || (showComment !== undefined && initial.some((c) => c.id === showComment)),
+  );
   const [text, setText] = useState("");
+  /**
+   * Svara was tapped: the next comment answers this one. Back from Google after Svara, that comment, unless it's gone
+   * by now or turned out to be your own.
+   */
+  const [replyingTo, setReplyingTo] = useState<{ commentId: string; name: string } | null>(() => {
+    const answering = pendingReply ? initial.find((c) => c.id === pendingReply && c.canReply) : undefined;
+    return answering ? { commentId: answering.id, name: answering.name } : null;
+  });
   const [canWrite, setCanWrite] = useState(signedIn);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<"failed" | "limited" | null>(null);
@@ -41,6 +58,7 @@ export function CommentSection({
   const focusDone = useRef(false);
   const reacting = useRef(false);
   const pendingReactDone = useRef(false);
+  const showDone = useRef(false);
 
   /** Applies a server answer; true when it carried the list. */
   function apply(result: CommentResult): boolean {
@@ -61,7 +79,10 @@ export function CommentSection({
     setSending(true);
     setError(null);
     try {
-      if (apply(await addCommentAction(postId, text))) setText("");
+      if (apply(await addCommentAction(postId, text, replyingTo?.commentId ?? null))) {
+        setText("");
+        setReplyingTo(null);
+      }
     } catch {
       setError("failed");
     } finally {
@@ -108,22 +129,47 @@ export function CommentSection({
     }
   }
 
+  function focusBoxInView() {
+    box.current?.focus({ preventScroll: true });
+    box.current?.scrollIntoView({ block: "center" });
+  }
+
+  function startReply(comment: CommentView) {
+    if (!canWrite) {
+      void authClient.signIn.social({ provider: "google", callbackURL: replyCallback(postId, comment.id) });
+      return;
+    }
+    setReplyingTo({ commentId: comment.id, name: comment.name });
+    focusBoxInView();
+  }
+
   function signIn() {
     void authClient.signIn.social({ provider: "google", callbackURL: `/?post=${postId}&comment=1` });
   }
 
   useEffect(() => {
-    if (!focusBox || focusDone.current) return;
+    if ((!focusBox && !pendingReply) || focusDone.current) return;
     focusDone.current = true;
     // The feed scrolls the post's top into view in its own effect, which runs after this one; focus after that, or
     // the box ends up below the fold.
-    requestAnimationFrame(() => {
-      box.current?.focus({ preventScroll: true });
-      box.current?.scrollIntoView({ block: "center" });
-    });
+    requestAnimationFrame(focusBoxInView);
     router.replace(`/?post=${postId}`, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- focus once, after the Google round trip
-  }, [focusBox]);
+  }, [focusBox, pendingReply]);
+
+  useEffect(() => {
+    if (!showComment || showDone.current) return;
+    showDone.current = true;
+    // The list starts expanded when the comment is in it; a deleted one just opens the post. After the feed's own
+    // scroll, as above.
+    if (initial.some((c) => c.id === showComment)) {
+      requestAnimationFrame(() =>
+        document.getElementById(`comment-${showComment}`)?.scrollIntoView({ block: "center" }),
+      );
+    }
+    router.replace(`/?post=${postId}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- show once, from the email link
+  }, [showComment]);
 
   useEffect(() => {
     if (!pendingReact || pendingReactDone.current) return;
@@ -154,18 +200,30 @@ export function CommentSection({
       {shown.length > 0 && (
         <ul className={styles.commentList}>
           {shown.map((c) => (
-            <li key={c.id} data-testid="comment">
+            <li key={c.id} id={`comment-${c.id}`} data-testid="comment">
               <div className={styles.commentMeta}>
                 <span className={styles.commentName}>{c.name}</span>
                 <span aria-hidden="true">·</span>
                 <time dateTime={c.createdAt}>{c.when}</time>
+                {c.canReply && (
+                  <button type="button" className={styles.commentReply} onClick={() => startReply(c)}>
+                    Svara
+                  </button>
+                )}
                 {c.canDelete && (
                   <button type="button" className={styles.commentDelete} onClick={() => void remove(c.id)}>
                     Ta bort
                   </button>
                 )}
               </div>
-              <p className={styles.commentBody}>{c.body}</p>
+              <p className={styles.commentBody}>
+                {c.replyTo !== null && (
+                  <>
+                    <span className={styles.commentReplyTo}>@{c.replyTo}</span>{" "}
+                  </>
+                )}
+                {c.body}
+              </p>
               <CommentReactions reactions={c.reactions} onToggle={(index) => void toggleReaction(c.id, index)} />
             </li>
           ))}
@@ -173,11 +231,24 @@ export function CommentSection({
       )}
       {canWrite ? (
         <form className={styles.commentForm} onSubmit={(e) => void send(e)}>
+          {replyingTo && (
+            <div className={styles.commentReplying}>
+              <span>Svarar {replyingTo.name}</span>
+              <button
+                type="button"
+                className={styles.commentReplyCancel}
+                aria-label="Svara inte"
+                onClick={() => setReplyingTo(null)}
+              >
+                ✕
+              </button>
+            </div>
+          )}
           <textarea
             ref={box}
             className={styles.commentBox}
             aria-label="Skriv en kommentar"
-            placeholder="Skriv en kommentar…"
+            placeholder={replyingTo ? "Skriv ett svar…" : "Skriv en kommentar…"}
             maxLength={COMMENT_MAX_LENGTH}
             rows={2}
             value={text}

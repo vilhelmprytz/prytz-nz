@@ -12,8 +12,9 @@ const state = vi.hoisted(() => ({
 }));
 
 const after = vi.hoisted(() => vi.fn<(callback: () => unknown) => void>());
-const sendCommentNotice = vi.hoisted(() => vi.fn(async (_deps: { db: unknown }, _input: unknown) => {}));
-const sendCommentReplyEmail = vi.hoisted(() => vi.fn(async (_deps: { db: unknown }, _input: unknown) => {}));
+type Send = (deps: { db: unknown }, input: unknown) => Promise<void>;
+const sendCommentNotice = vi.hoisted(() => vi.fn<Send>(async () => {}));
+const sendCommentReplyEmail = vi.hoisted(() => vi.fn<Send>(async () => {}));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/server", () => ({ after }));
