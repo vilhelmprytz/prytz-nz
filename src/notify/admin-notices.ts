@@ -63,16 +63,19 @@ export function buildReactionNotice(input: {
   };
 }
 
+/** `replyTo`, for a reply: whom it answers, as the subject shows them ("Anna Lind", or "you" for the admin). */
 export function buildCommentNotice(input: {
   siteUrl: string;
   commenter: Who;
   body: string;
   post: { id: string; title: string };
+  replyTo?: string | null;
 }): Notice {
   const { who, label } = describe(input.commenter);
   const postUrl = new URL(`/?${new URLSearchParams({ post: input.post.id })}`, input.siteUrl).toString();
-  const subject = `${who} commented on ${input.post.title}`;
-  const sentence = `${label} commented on ${input.post.title}:`;
+  const did = input.replyTo ? `replied to ${input.replyTo} on` : "commented on";
+  const subject = `${who} ${did} ${input.post.title}`;
+  const sentence = `${label} ${did} ${input.post.title}:`;
   return {
     subject,
     text: `${sentence}\n\n${input.body}\n\nSee the post: ${postUrl}\n`,
@@ -168,13 +171,21 @@ export async function sendReactionNotice(
   );
 }
 
-/** Someone (not the admin) commented. Loads the post's title; a post deleted meanwhile sends nothing. */
+/**
+ * Someone (not the admin) commented. Loads the post's title; a post deleted meanwhile sends nothing. For a reply,
+ * `replyToUserId` is whom it answers: the subject names them ("you" for the admin), or says "commented" once they're gone.
+ */
 export async function sendCommentNotice(
   deps: NoticeDeps & { db: Db },
-  input: { postId: string; body: string; commenter: { id: string; name: string; email: string } },
+  input: {
+    postId: string;
+    body: string;
+    commenter: { id: string; name: string; email: string };
+    replyToUserId?: string | null;
+  },
 ): Promise<void> {
   const { db, log = console } = deps;
-  const { postId, body, commenter } = input;
+  const { postId, body, commenter, replyToUserId } = input;
   await deliver(
     deps,
     "comment",
@@ -185,7 +196,14 @@ export async function sendCommentNotice(
         log.info("[notify] comment email not sent: post %s not found", postId);
         return null;
       }
-      return buildCommentNotice({ siteUrl: deps.siteUrl, commenter, body, post });
+      const [answered] = replyToUserId
+        ? await db
+            .select({ name: user.name, email: user.email, emailVerified: user.emailVerified })
+            .from(user)
+            .where(eq(user.id, replyToUserId))
+        : [];
+      const replyTo = answered && (isAdminUser(answered, deps.adminEmail) ? "you" : describe(answered).who);
+      return buildCommentNotice({ siteUrl: deps.siteUrl, commenter, body, post, replyTo });
     },
     {
       sent: () => log.info("[notify] comment email sent (post %s, user %s)", postId, commenter.id),
