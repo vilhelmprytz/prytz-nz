@@ -346,6 +346,28 @@ test.describe("admin", () => {
   });
 });
 
+test.describe("admin, answering", () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test("deleting the comment you're answering clears 'Svarar'", async ({ page }) => {
+    const ids = seedIds();
+    await seedComment(ids.landed, "reader@e2e.test", "Svara på mig");
+    await page.goto(`/?post=${ids.landed}`);
+    const section = commentsOf(page, ids.landed);
+    const comment = section.getByTestId("comment");
+    await comment.getByRole("button", { name: "Svara", exact: true }).click();
+    await expect(section.getByText("Svarar Mum")).toBeVisible();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await comment.getByRole("button", { name: "Ta bort" }).click();
+    await expect(comment).toHaveCount(0);
+    await expect(section.getByText("Svarar Mum")).toHaveCount(0);
+    await expect(section.getByRole("textbox", { name: "Skriv en kommentar" })).toHaveAttribute(
+      "placeholder",
+      "Skriv en kommentar…",
+    );
+  });
+});
+
 test.describe("gated but signed out", () => {
   test.use({ extraHTTPHeaders: { "x-forwarded-for": "203.0.113.31" } });
 

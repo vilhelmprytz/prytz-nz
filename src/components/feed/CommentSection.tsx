@@ -53,6 +53,8 @@ export function CommentSection({
   const [canWrite, setCanWrite] = useState(signedIn);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<"failed" | "limited" | null>(null);
+  // Only while that comment is still in the list: once it's deleted, the next comment is an ordinary one.
+  const replying = replyingTo && all.some((c) => c.id === replyingTo.commentId) ? replyingTo : null;
   const busy = useRef(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const focusDone = useRef(false);
@@ -79,7 +81,7 @@ export function CommentSection({
     setSending(true);
     setError(null);
     try {
-      if (apply(await addCommentAction(postId, text, replyingTo?.commentId ?? null))) {
+      if (apply(await addCommentAction(postId, text, replying?.commentId ?? null))) {
         setText("");
         setReplyingTo(null);
       }
@@ -231,9 +233,9 @@ export function CommentSection({
       )}
       {canWrite ? (
         <form className={styles.commentForm} onSubmit={(e) => void send(e)}>
-          {replyingTo && (
+          {replying && (
             <div className={styles.commentReplying}>
-              <span>Svarar {replyingTo.name}</span>
+              <span>Svarar {replying.name}</span>
               <button
                 type="button"
                 className={styles.commentReplyCancel}
@@ -248,7 +250,7 @@ export function CommentSection({
             ref={box}
             className={styles.commentBox}
             aria-label="Skriv en kommentar"
-            placeholder={replyingTo ? "Skriv ett svar…" : "Skriv en kommentar…"}
+            placeholder={replying ? "Skriv ett svar…" : "Skriv en kommentar…"}
             maxLength={COMMENT_MAX_LENGTH}
             rows={2}
             value={text}

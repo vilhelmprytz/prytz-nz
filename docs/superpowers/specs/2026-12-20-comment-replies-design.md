@@ -1,7 +1,7 @@
 # Replying to a comment: design
 
 Date: 2026-12-20
-Status: reviewed by a builder (one question, settled below as Claude's call), awaiting Vilhelm's approval
+Status: approved by Vilhelm on 2026-12-20, built
 Builds on: comments (`docs/superpowers/specs/2026-11-29-comments-design.md`, which listed "Replies or threads" and "Emails to commenters … when Vilhelm answers" as non-goals; this reverses the second and keeps the list flat) and emails to a comment's author (`docs/superpowers/specs/2026-12-11-comment-author-emails-design.md`).
 
 ## Why
