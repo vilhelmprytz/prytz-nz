@@ -22,6 +22,13 @@ function dotIcon(id: string) {
   });
 }
 
+/** Leaflet renders string labels as HTML; an element keeps a title like "Fish & <chips>" as text. */
+function textLabel(text: string): HTMLElement {
+  const el = document.createElement("span");
+  el.textContent = text;
+  return el;
+}
+
 export default function TripMap({
   points,
   activeId,
@@ -87,7 +94,7 @@ export default function TripMap({
     }
     for (const p of route) {
       const marker = L.marker([p.lat, p.lng], { icon: dotIcon(p.postId), keyboard: false })
-        .bindTooltip(`${p.title} · ${p.dateLabel}`, { className: styles.label, direction: "right", offset: [12, 0] })
+        .bindTooltip(textLabel(`${p.title} · ${p.dateLabel}`), { className: styles.label, direction: "right", offset: [12, 0] })
         .on("click", () => onSelectRef.current(p.postId))
         .addTo(m);
       markers.current.push({ postId: p.postId, marker });

@@ -36,6 +36,10 @@ const schema = z
       .transform((v) => v === "1" || v === "true"),
   })
   .superRefine((env, ctx) => {
+    // It lets anyone create an account for any address, without proving it's theirs.
+    if (env.E2E_TEST_AUTH && env.BETTER_AUTH_URL.startsWith("https://")) {
+      ctx.addIssue({ code: "custom", path: ["E2E_TEST_AUTH"], message: "E2E_TEST_AUTH is for local tests only" });
+    }
     if (env.SMTP_HOST && !env.SMTP_FROM) {
       ctx.addIssue({ code: "custom", path: ["SMTP_FROM"], message: "SMTP_FROM is required when SMTP_HOST is set" });
     }
