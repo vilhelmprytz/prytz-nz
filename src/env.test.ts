@@ -71,3 +71,9 @@ test("every SMTP setting left blank means emails off, and the site still starts"
   expect(env.SMTP_PORT).toBe(587);
   expect(env.SMTP_SECURITY).toBe("starttls");
 });
+
+test("the test-only login is refused on an https site", () => {
+  const e2e = { ...base, STORAGE_DRIVER: "fs", E2E_TEST_AUTH: "1" };
+  expect(parseEnv(e2e).E2E_TEST_AUTH).toBe(true);
+  expect(() => parseEnv({ ...e2e, BETTER_AUTH_URL: "https://prytz.nz" })).toThrow(/E2E_TEST_AUTH/);
+});

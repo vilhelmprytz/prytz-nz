@@ -1,10 +1,11 @@
 # Local Postgres for development and e2e tests (databases: prytz, prytz_e2e),
 # and Mailpit, which catches outgoing email (inbox at http://localhost:8025).
+# Ports are bound to this machine only: the password is public.
 services:
   db:
     image: postgres:17-alpine
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_PASSWORD: dev
       POSTGRES_DB: prytz
@@ -14,8 +15,8 @@ services:
   mailpit:
     image: axllent/mailpit:v1.34.0
     ports:
-      - "1025:1025" # SMTP
-      - "8025:8025" # inbox in the browser
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # inbox in the browser
 
 volumes:
   pgdata:
